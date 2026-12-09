@@ -22,6 +22,8 @@ build() {
 
 check() {
     cd "$srcdir/store-main/store"
+    # GitHub/zip archives may drop the exec bit of the fake test binaries
+    chmod +x tests/fake/pacman tests/fake/pkexec
     make check
 }
 

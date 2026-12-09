@@ -1,9 +1,16 @@
 [Desktop Entry]
 Name=Helwan Store
+Name[ar]=متجر حلوان
 Comment=Software center for Helwan Linux
+Comment[ar]=مركز البرامج لنظام حلوان لينكس
+GenericName=Software Center
+GenericName[ar]=مركز البرامج
+Keywords=store;software;package;pacman;install;updates;apps;
+Keywords[ar]=متجر;برامج;تثبيت;تحديثات;حزم;
 Exec=hel-store
 Icon=hel-store
 Terminal=false
 Type=Application
-Categories=System;PackageManager;
+Categories=System;PackageManager;GTK;
 StartupNotify=true
+StartupWMClass=hel-store

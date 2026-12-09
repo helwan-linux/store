@@ -1,4 +1,6 @@
 //async_loader.c
+#include "async_loader.h"
+
 #include <pthread.h>
 #include <gtk/gtk.h>
 
@@ -12,7 +14,7 @@ static gboolean finish_on_main_thread(gpointer user_data)
 {
     AsyncJob *job = user_data;
 
-    if (job && job->finished)
+    if (job->finished)
         job->finished(job->data);
 
     g_free(job);
@@ -23,15 +25,10 @@ static void *worker_thread(void *arg)
 {
     AsyncJob *job = arg;
 
-    if (job && job->worker)
+    if (job->worker)
         job->worker(job->data);
 
-    /*
-     * The worker has finished.
-     * Return to GTK main thread for UI updates.
-     */
     g_idle_add(finish_on_main_thread, job);
-
     return NULL;
 }
 
@@ -40,21 +37,17 @@ void async_run(void (*worker)(void *data),
                void *data)
 {
     pthread_t thread;
-
     AsyncJob *job = g_new0(AsyncJob, 1);
-
-    if (!job)
-        return;
 
     job->worker = worker;
     job->finished = finished;
     job->data = data;
 
     if (pthread_create(&thread, NULL, worker_thread, job) != 0) {
-        g_free(job);
+        /* Could not start a thread: do the work inline rather than losing it. */
+        worker_thread(job);
         return;
     }
 
     pthread_detach(thread);
 }
-

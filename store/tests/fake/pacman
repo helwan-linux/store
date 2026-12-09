@@ -1,0 +1,55 @@
+#!/bin/sh
+# Fake pacman used by tests/test_backend.c. Mimics the output shapes of the
+# real one (\r-separated progress bars, stderr errors, --print mode).
+op="$1"; preview=0; last=""
+for a in "$@"; do
+    [ "$a" = "-p" ] && preview=1
+    last="$a"
+done
+
+if [ "$preview" = 1 ]; then
+    case "$last" in
+        fail)      echo "error: target not found: $last" >&2; exit 1 ;;
+        installed) echo "warning: $last is up to date -- skipping" >&2; exit 0 ;;
+    esac
+    if [ "$op" = "-Rs" ]; then
+        echo "$last"
+        [ "$last" = "libfoo" ] && echo "linux"
+        [ "$last" != "libfoo" ] && echo "unneeded-dep"
+    else
+        echo "$last"; echo "dep-lib"
+    fi
+    exit 0
+fi
+
+echo "LC=$LC_ALL" >&2
+if [ "$last" = "fail" ]; then
+    echo ":: Retrieving packages..."
+    echo "error: failed to commit transaction (conflicting files)" >&2
+    exit 1
+fi
+
+echo "resolving dependencies..."
+echo "looking for conflicting packages..."
+echo
+echo "Packages (2) dep-1.0-1  $last-1.0-1"
+echo "Total Download Size:   3.00 MiB"
+echo ":: Retrieving packages..."
+for p in 0 25 50 75 100; do
+    printf " dep-1.0-1-x86_64  1.0 MiB  1 MiB/s 00:01 [######] %3d%%\r" "$p"
+done
+echo
+echo "(1/2) checking keys in keyring"
+echo "(2/2) checking package integrity"
+echo "(1/2) loading package files"
+echo "(1/2) checking for file conflicts"
+echo "(1/2) checking available disk space"
+echo ":: Processing package changes..."
+for n in 1 2; do
+    for p in 0 50 100; do
+        printf "(%d/2) installing item%d  [######] %3d%%\r" "$n" "$n" "$p"
+    done
+    echo
+done
+echo ":: Running post-transaction hooks..."
+exit 0

@@ -1,124 +1,201 @@
-/* Ocean Gray Theme for GTK3 */
+/* Helwan Store - "Ocean Dark" theme (GTK3). All text/background pairs below
+ * keep a contrast ratio above 4.5:1. */
 
-window {
-    background-color: #227FC7;
-    color: #000000;
-    font-size: 20pt; /* حجم الخط الأساسي للنافذة ويتم توريثه للعناصر */
+window,
+dialog,
+messagedialog {
+    background-color: #12202e;
+    color: #e8eef4;
+    font-size: 11pt;
+}
+
+label {
+    color: #e8eef4;
+}
+
+label.detail-key {
+    color: #9fb3c8;
+    font-weight: bold;
+}
+
+label.dialog-heading {
+    font-weight: bold;
+    font-size: 12pt;
+}
+
+label.warning-label {
+    color: #ffd27a;
+    font-weight: bold;
+}
+
+#main-title {
+    color: #ffffff;
+    font-size: 16pt;
+}
+
+#status-line {
+    color: #9fd0ff;
+}
+
+#count-label {
+    color: #9fb3c8;
 }
 
 /* Buttons */
-
 button {
-    background-color: #3f5870;
-    color: #000000;
-    border-radius: 4px;
-    padding: 7px 14px;
-    border: 1px solid #6f8da8;
+    background-image: none;
+    background-color: #24507a;
+    color: #ffffff;
+    border: 1px solid #3d77ad;
+    border-radius: 5px;
+    padding: 6px 14px;
     font-weight: bold;
 }
 
 button:hover {
-    background-color: #587692;
-    color: #000000;
+    background-color: #2d6499;
+}
+
+button:active,
+button:checked {
+    background-color: #3a7fbf;
+    border-color: #6aa6dc;
 }
 
 button:disabled {
-    background-color: #34495e;
-    color: #000000;
+    background-color: #1a2f43;
+    border-color: #26425c;
+    color: #6f8499;
 }
 
-/* Labels */
-
-label {
-    color: #000000;
+#install_btn,
+button.suggested-action {
+    background-color: #1f7a4d;
+    border-color: #2fa468;
 }
 
-/* Search / Entry */
+#install_btn:hover,
+button.suggested-action:hover {
+    background-color: #269160;
+}
 
+#remove_btn,
+button.destructive-action {
+    background-color: #a63a30;
+    border-color: #d0574b;
+}
+
+#remove_btn:hover,
+button.destructive-action:hover {
+    background-color: #c0453a;
+}
+
+#install_btn:disabled,
+#remove_btn:disabled {
+    background-color: #1a2f43;
+    border-color: #26425c;
+    color: #6f8499;
+}
+
+/* Entries and combo boxes */
 entry {
-    background-color: #1a252f;
-    color: #000000;
-    border: 1px solid #6f8da8;
-    border-radius: 4px;
+    background-color: #1b3349;
+    color: #e8eef4;
+    border: 1px solid #3d77ad;
+    border-radius: 5px;
     padding: 6px;
+    caret-color: #ffffff;
 }
 
 entry:focus {
-    color: #000000;
-    border: 1px solid #8fb3d1;
+    border-color: #6aa6dc;
 }
 
-/* Combo boxes */
-
-combobox,
-combobox button {
-    color: #000000;
+entry selection,
+textview text selection {
+    background-color: #3a7fbf;
+    color: #ffffff;
 }
 
-combobox button {
-    background-color: #3f5870;
+combobox button.combo {
+    background-color: #1b3349;
+    color: #e8eef4;
+    font-weight: normal;
 }
 
+menu,
+.popup {
+    background-color: #1b3349;
+    color: #e8eef4;
+    border: 1px solid #3d77ad;
+}
 
-/* Tree View */
+menuitem {
+    color: #e8eef4;
+}
 
-treeview {
-    background-color: #227F57;
-    color: #000000;
-    font-size: 11pt; /* يكبر حجم خط محتوى الأعمدة بالكامل ويورث للخلايا */
+menuitem:hover {
+    background-color: #2d6499;
+    color: #ffffff;
+}
+
+/* Package list */
+scrolledwindow {
+    border: 1px solid #26425c;
 }
 
 treeview.view {
-    color: #000000;
-    font-size: 15pt; /* لضمان تطبيق الحجم على العرض الحالي */
+    background-color: #172a3b;
+    color: #e8eef4;
+    font-size: 11pt;
 }
 
-treeview.view:selected {
-    background-color: #4e6d8c;
-    color: #000000;
+treeview.view:selected,
+treeview.view:selected:focus {
+    background-color: #2d6499;
+    color: #ffffff;
+}
+
+treeview.view:hover {
+    background-color: #1f3a52;
 }
 
 treeview header button {
-    background-color: #34495e;
-    color: #000000;
-    font-weight: bold;
-    border: 1px solid #4e6d8c;
-    font-size: 20pt; /* لتكبير خط عناوين الأعمدة أيضاً لتتناسق مع المحتوى */
+    background-image: none;
+    background-color: #1f3a52;
+    color: #e8eef4;
+    border: none;
+    border-bottom: 1px solid #3d77ad;
+    border-radius: 0;
+    padding: 6px 10px;
 }
 
-
-/* Progress bar */
-
-progressbar text {
-    color: #000000;
-    font-weight: bold;
-}
-
+/* Progress */
 progressbar trough {
-    background-color: #1a252f;
-    border: 1px solid #4e6d8c;
+    background-color: #1b3349;
+    border: 1px solid #3d77ad;
+    border-radius: 5px;
+    min-height: 22px;
 }
 
 progressbar progress {
-    background-color: #4e6d8c;
+    background-color: #3a9be0;
+    border-radius: 4px;
+    min-height: 22px;
 }
 
-/* Main title */
-
-#main-title {
-    color: #000000;
-    font-weight: bold;
-    font-size: 13pt; /* خط أكبر للعناوين الرئيسية إن أردت */
-}
-
-/* Install / Remove buttons */
-
-#install_btn {
-    color: #000000;
+progressbar text {
+    color: #ffffff;
     font-weight: bold;
 }
 
-#remove_btn {
-    color: #000000;
-    font-weight: bold;
+expander title {
+    color: #9fd0ff;
+}
+
+textview,
+textview text {
+    background-color: #0d1824;
+    color: #cfe3f5;
+    font-size: 10pt;
 }

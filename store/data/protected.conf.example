@@ -1,0 +1,8 @@
+# Helwan Store - extra protected packages.
+# One package name per line. The Store refuses to remove these (and refuses
+# any removal that would drag them along). The built-in list already covers
+# the kernel, glibc, pacman, systemd, bootloader and the Store itself.
+# Install location: /etc/hel-store/protected.conf
+#
+# Example:
+# my-company-vpn-client

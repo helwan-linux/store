@@ -1,0 +1,5 @@
+#!/bin/sh
+# Fake pkexec: runs the program, except for the "auth" package (dismissed dialog).
+for last; do :; done
+[ "$last" = "auth" ] && exit 126
+exec "$@"

@@ -1,0 +1,385 @@
+# Helwan Store translation template.
+# Copyright (C) 2026 Saeed Badreldin
+# This file is distributed under the same license as the hel-store package.
+msgid ""
+msgstr ""
+"Project-Id-Version: hel-store 1.1.0\n"
+"Report-Msgid-Bugs-To: helwanlinux@gmail.com\n"
+"POT-Creation-Date: 2026-12-09 00:00+0200\n"
+"PO-Revision-Date: 2026-12-09 00:00+0200\n"
+"Last-Translator: Helwan Linux\n"
+"Language-Team: Helwan Linux\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+
+msgid "No package selected."
+msgstr "لم يتم اختيار حزمة."
+
+msgid "pacman was not found on this system."
+msgstr "لم يتم العثور على pacman في هذا النظام."
+
+msgid "'%s' is a protected system package and cannot be removed from the Store."
+msgstr "«%s» حزمة نظام محمية ولا يمكن حذفها من المتجر."
+
+msgid "pacman could not prepare this operation."
+msgstr "تعذّر على pacman تجهيز هذه العملية."
+
+msgid "Nothing to remove: '%s' is not installed."
+msgstr "لا شيء للحذف: «%s» غير مثبّتة."
+
+msgid "Nothing to do: '%s' is already installed."
+msgstr "لا شيء لفعله: «%s» مثبّتة بالفعل."
+
+msgid "This would also remove the protected system package '%s'."
+msgstr "هذه العملية ستحذف أيضاً حزمة النظام المحمية «%s»."
+
+msgid "Another package manager is running, or an earlier operation was interrupted (/var/lib/pacman/db.lck exists). Close the other program; if none is running, remove the stale lock file and try again."
+msgstr "يوجد مدير حزم آخر يعمل، أو أن عملية سابقة توقفت فجأة (الملف /var/lib/pacman/db.lck موجود). أغلق البرنامج الآخر؛ وإن لم يكن هناك برنامج يعمل فاحذف ملف القفل القديم وأعد المحاولة."
+
+msgid "Failed to start pacman."
+msgstr "فشل تشغيل pacman."
+
+msgid "Failed to wait for pacman."
+msgstr "فشل انتظار انتهاء pacman."
+
+msgid "Authentication was cancelled or not authorized."
+msgstr "تم إلغاء المصادقة أو أنها غير مصرّح بها."
+
+msgid "Authentication failed (polkit refused the request)."
+msgstr "فشلت المصادقة (رفض polkit الطلب)."
+
+msgid "Pacman operation failed."
+msgstr "فشلت عملية pacman."
+
+msgid "Pacman completed successfully, but the package database could not be reloaded."
+msgstr "انتهى pacman بنجاح، لكن تعذّرت إعادة قراءة قاعدة بيانات الحزم."
+
+msgid "Operation completed successfully."
+msgstr "اكتملت العملية بنجاح."
+
+msgid "This is a protected system package and cannot be removed."
+msgstr "هذه حزمة نظام محمية ولا يمكن حذفها."
+
+msgid "Helwan Store"
+msgstr "متجر حلوان"
+
+msgid "Open Helwan Store"
+msgstr "فتح متجر حلوان"
+
+msgid "Check for Updates"
+msgstr "التحقق من التحديثات"
+
+msgid "Exit"
+msgstr "خروج"
+
+msgid "Helwan Software Store"
+msgstr "متجر برامج حلوان"
+
+msgid "Package center for Helwan Linux"
+msgstr "مركز الحزم لنظام حلوان لينكس"
+
+msgid "Multimedia"
+msgstr "وسائط متعددة"
+
+msgid "Games"
+msgstr "ألعاب"
+
+msgid "Development"
+msgstr "برمجة وتطوير"
+
+msgid "System Tools"
+msgstr "أدوات النظام"
+
+msgid "Internet"
+msgstr "إنترنت"
+
+msgid "Office"
+msgstr "مكتب"
+
+msgid "Graphics"
+msgstr "رسوميات"
+
+msgid "Loading packages..."
+msgstr "جارٍ تحميل الحزم..."
+
+msgid "Showing %u of %u packages"
+msgstr "عرض %u من أصل %u حزمة"
+
+msgid "Checking for system updates..."
+msgstr "جارٍ التحقق من تحديثات النظام..."
+
+msgid "System is up to date."
+msgstr "النظام محدَّث."
+
+msgid "Press Refresh to update the package list."
+msgstr "اضغط «تحديث القوائم» لتحديث قائمة الحزم."
+
+msgid "No description"
+msgstr "لا يوجد وصف"
+
+msgid "Update Available"
+msgstr "تحديث متاح"
+
+msgid "Installed"
+msgstr "مثبّتة"
+
+msgid "Not Installed"
+msgstr "غير مثبّتة"
+
+msgid "Working..."
+msgstr "جارٍ العمل..."
+
+msgid "No packages found. Check /etc/pacman.conf and press Refresh."
+msgstr "لم يتم العثور على حزم. راجع /etc/pacman.conf ثم اضغط «تحديث القوائم»."
+
+msgid "Package details are not available."
+msgstr "تفاصيل الحزمة غير متاحة."
+
+msgid "Package Details"
+msgstr "تفاصيل الحزمة"
+
+msgid "Close"
+msgstr "إغلاق"
+
+msgid "Explicitly installed"
+msgstr "ثبّتّها بنفسك"
+
+msgid "Installed as a dependency"
+msgstr "مثبّتة كاعتمادية لحزمة أخرى"
+
+msgid "Package:"
+msgstr "الحزمة:"
+
+msgid "Version:"
+msgstr "الإصدار:"
+
+msgid "Repository:"
+msgstr "المستودع:"
+
+msgid "Status:"
+msgstr "الحالة:"
+
+msgid "Description:"
+msgstr "الوصف:"
+
+msgid "URL:"
+msgstr "الرابط:"
+
+msgid "Licenses:"
+msgstr "التراخيص:"
+
+msgid "Groups:"
+msgstr "المجموعات:"
+
+msgid "Download size:"
+msgstr "حجم التنزيل:"
+
+msgid "Installed size:"
+msgstr "الحجم بعد التثبيت:"
+
+msgid "Install reason:"
+msgstr "سبب التثبيت:"
+
+msgid "Depends on:"
+msgstr "تعتمد على:"
+
+msgid "Optional dependencies:"
+msgstr "اعتماديات اختيارية:"
+
+msgid "Required by:"
+msgstr "مطلوبة بواسطة:"
+
+msgid "Provides:"
+msgstr "توفّر:"
+
+msgid "Packager:"
+msgstr "المُحزِّم:"
+
+msgid "Build date:"
+msgstr "تاريخ البناء:"
+
+msgid "Cancel"
+msgstr "إلغاء"
+
+msgid "Upgrade System First"
+msgstr "ترقية النظام أولاً"
+
+msgid "Package"
+msgstr "الحزمة"
+
+msgid "Version"
+msgstr "الإصدار"
+
+msgid "Repository"
+msgstr "المستودع"
+
+msgid "Installed size"
+msgstr "الحجم بعد التثبيت"
+
+msgid "Download size"
+msgstr "حجم التنزيل"
+
+msgid "Disk space freed: %s"
+msgstr "المساحة التي ستتحرر: %s"
+
+msgid "Download size: %s   •   Disk space used: %s"
+msgstr "حجم التنزيل: %s   •   المساحة المستخدمة: %s"
+
+msgid "Dependencies that nothing else needs are removed together with the package."
+msgstr "الاعتماديات التي لا يحتاجها أي برنامج آخر تُحذف مع الحزمة."
+
+msgid "Package '%s' was installed successfully."
+msgstr "تم تثبيت الحزمة «%s» بنجاح."
+
+msgid "Package '%s' was removed successfully."
+msgstr "تم حذف الحزمة «%s» بنجاح."
+
+msgid "Package databases were refreshed successfully."
+msgstr "تم تحديث قوائم الحزم بنجاح."
+
+msgid "System upgrade completed successfully."
+msgstr "اكتملت ترقية النظام بنجاح."
+
+msgid "Failed to install package '%s'."
+msgstr "فشل تثبيت الحزمة «%s»."
+
+msgid "Failed to remove package '%s'."
+msgstr "فشل حذف الحزمة «%s»."
+
+msgid "Failed to refresh package databases."
+msgstr "فشل تحديث قوائم الحزم."
+
+msgid "System upgrade failed."
+msgstr "فشلت ترقية النظام."
+
+msgid "Pacman message:\n%s\n\nFull log: %s"
+msgstr "رسالة pacman:\n%s\n\nالسجل الكامل: %s"
+
+msgid "(no output)"
+msgstr "(لا يوجد ناتج)"
+
+msgid "Installing..."
+msgstr "جارٍ التثبيت..."
+
+msgid "Removing..."
+msgstr "جارٍ الحذف..."
+
+msgid "Refreshing package databases..."
+msgstr "جارٍ تحديث قوائم الحزم..."
+
+msgid "Upgrading system..."
+msgstr "جارٍ ترقية النظام..."
+
+msgid "Cannot install '%s'"
+msgstr "تعذّر تثبيت «%s»"
+
+msgid "Install '%s'?"
+msgstr "تثبيت «%s»؟"
+
+msgid "Install"
+msgstr "تثبيت"
+
+msgid "'%s' cannot be removed"
+msgstr "لا يمكن حذف «%s»"
+
+msgid "Cannot remove '%s'"
+msgstr "تعذّر حذف «%s»"
+
+msgid "Remove '%s'?"
+msgstr "حذف «%s»؟"
+
+msgid "Remove"
+msgstr "حذف"
+
+msgid "Upgrade the whole system now?"
+msgstr "ترقية النظام بالكامل الآن؟"
+
+msgid "This runs a full system upgrade (pacman -Syu) and may download many packages. Keep your computer plugged in and do not turn it off until it finishes."
+msgstr "سيتم تنفيذ ترقية كاملة للنظام (pacman -Syu) وقد يتم تنزيل حزم كثيرة. أبقِ الجهاز موصولاً بالكهرباء ولا تُطفئه حتى تنتهي العملية."
+
+msgid "Upgrade System"
+msgstr "ترقية النظام"
+
+msgid "No operations have been logged yet."
+msgstr "لم يتم تسجيل أي عمليات بعد."
+
+msgid "Operations log:"
+msgstr "سجل العمليات:"
+
+msgid "An operation is still running."
+msgstr "توجد عملية قيد التنفيذ."
+
+msgid "Closing now could leave the package database in an inconsistent state. Please wait until it finishes."
+msgstr "الإغلاق الآن قد يترك قاعدة بيانات الحزم في حالة غير متسقة. من فضلك انتظر حتى تنتهي العملية."
+
+msgid "Search packages... (Ctrl+F)"
+msgstr "ابحث عن حزمة... (Ctrl+F)"
+
+msgid "All Categories"
+msgstr "كل التصنيفات"
+
+msgid "All Repositories"
+msgstr "كل المستودعات"
+
+msgid "Updates only"
+msgstr "التحديثات فقط"
+
+msgid "Refresh"
+msgstr "تحديث القوائم"
+
+msgid "Package Name"
+msgstr "اسم الحزمة"
+
+msgid "Description"
+msgstr "الوصف"
+
+msgid "Status"
+msgstr "الحالة"
+
+msgid "Show details"
+msgstr "إظهار التفاصيل"
+
+msgid "About"
+msgstr "حول"
+
+msgid "Log"
+msgstr "السجل"
+
+msgid "%d system update is available."
+msgid_plural "%d system updates are available."
+msgstr[0] "%d تحديث متاح للنظام."
+msgstr[1] "%d تحديث متاح للنظام."
+msgstr[2] "%d تحديثان متاحان للنظام."
+msgstr[3] "%d تحديثات متاحة للنظام."
+msgstr[4] "%d تحديثًا متاحًا للنظام."
+msgstr[5] "%d تحديث متاح للنظام."
+
+msgid "%u package will be removed:"
+msgid_plural "%u packages will be removed:"
+msgstr[0] "سيتم حذف %u من الحزم:"
+msgstr[1] "سيتم حذف %u من الحزم:"
+msgstr[2] "سيتم حذف %u من الحزم:"
+msgstr[3] "سيتم حذف %u من الحزم:"
+msgstr[4] "سيتم حذف %u من الحزم:"
+msgstr[5] "سيتم حذف %u من الحزم:"
+
+msgid "%u package will be installed:"
+msgid_plural "%u packages will be installed:"
+msgstr[0] "سيتم تثبيت %u من الحزم:"
+msgstr[1] "سيتم تثبيت %u من الحزم:"
+msgstr[2] "سيتم تثبيت %u من الحزم:"
+msgstr[3] "سيتم تثبيت %u من الحزم:"
+msgstr[4] "سيتم تثبيت %u من الحزم:"
+msgstr[5] "سيتم تثبيت %u من الحزم:"
+
+msgid "Warning: %d system update is pending. Installing new software on an out-of-date system can break it (partial upgrade). Upgrading first is safer."
+msgid_plural "Warning: %d system updates are pending. Installing new software on an out-of-date system can break it (partial upgrade). Upgrading first is safer."
+msgstr[0] "تحذير: يوجد %d من تحديثات النظام لم تُثبَّت بعد. تثبيت برامج جديدة على نظام قديم قد يعطّله (ترقية جزئية). الأفضل ترقية النظام أولاً."
+msgstr[1] "تحذير: يوجد %d من تحديثات النظام لم تُثبَّت بعد. تثبيت برامج جديدة على نظام قديم قد يعطّله (ترقية جزئية). الأفضل ترقية النظام أولاً."
+msgstr[2] "تحذير: يوجد %d من تحديثات النظام لم تُثبَّت بعد. تثبيت برامج جديدة على نظام قديم قد يعطّله (ترقية جزئية). الأفضل ترقية النظام أولاً."
+msgstr[3] "تحذير: يوجد %d من تحديثات النظام لم تُثبَّت بعد. تثبيت برامج جديدة على نظام قديم قد يعطّله (ترقية جزئية). الأفضل ترقية النظام أولاً."
+msgstr[4] "تحذير: يوجد %d من تحديثات النظام لم تُثبَّت بعد. تثبيت برامج جديدة على نظام قديم قد يعطّله (ترقية جزئية). الأفضل ترقية النظام أولاً."
+msgstr[5] "تحذير: يوجد %d من تحديثات النظام لم تُثبَّت بعد. تثبيت برامج جديدة على نظام قديم قد يعطّله (ترقية جزئية). الأفضل ترقية النظام أولاً."

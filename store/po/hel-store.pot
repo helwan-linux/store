@@ -1,0 +1,369 @@
+# Helwan Store translation template.
+# Copyright (C) 2026 Saeed Badreldin
+# This file is distributed under the same license as the hel-store package.
+msgid ""
+msgstr ""
+"Project-Id-Version: hel-store 1.1.0\n"
+"Report-Msgid-Bugs-To: helwanlinux@gmail.com\n"
+"POT-Creation-Date: 2026-12-09 00:00+0200\n"
+"PO-Revision-Date: 2026-12-09 00:00+0200\n"
+"Last-Translator: Helwan Linux\n"
+"Language-Team: Helwan Linux\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "No package selected."
+msgstr ""
+
+msgid "pacman was not found on this system."
+msgstr ""
+
+msgid "'%s' is a protected system package and cannot be removed from the Store."
+msgstr ""
+
+msgid "pacman could not prepare this operation."
+msgstr ""
+
+msgid "Nothing to remove: '%s' is not installed."
+msgstr ""
+
+msgid "Nothing to do: '%s' is already installed."
+msgstr ""
+
+msgid "This would also remove the protected system package '%s'."
+msgstr ""
+
+msgid "Another package manager is running, or an earlier operation was interrupted (/var/lib/pacman/db.lck exists). Close the other program; if none is running, remove the stale lock file and try again."
+msgstr ""
+
+msgid "Failed to start pacman."
+msgstr ""
+
+msgid "Failed to wait for pacman."
+msgstr ""
+
+msgid "Authentication was cancelled or not authorized."
+msgstr ""
+
+msgid "Authentication failed (polkit refused the request)."
+msgstr ""
+
+msgid "Pacman operation failed."
+msgstr ""
+
+msgid "Pacman completed successfully, but the package database could not be reloaded."
+msgstr ""
+
+msgid "Operation completed successfully."
+msgstr ""
+
+msgid "This is a protected system package and cannot be removed."
+msgstr ""
+
+msgid "Helwan Store"
+msgstr ""
+
+msgid "Open Helwan Store"
+msgstr ""
+
+msgid "Check for Updates"
+msgstr ""
+
+msgid "Exit"
+msgstr ""
+
+msgid "Helwan Software Store"
+msgstr ""
+
+msgid "Package center for Helwan Linux"
+msgstr ""
+
+msgid "Multimedia"
+msgstr ""
+
+msgid "Games"
+msgstr ""
+
+msgid "Development"
+msgstr ""
+
+msgid "System Tools"
+msgstr ""
+
+msgid "Internet"
+msgstr ""
+
+msgid "Office"
+msgstr ""
+
+msgid "Graphics"
+msgstr ""
+
+msgid "Loading packages..."
+msgstr ""
+
+msgid "Showing %u of %u packages"
+msgstr ""
+
+msgid "Checking for system updates..."
+msgstr ""
+
+msgid "System is up to date."
+msgstr ""
+
+msgid "Press Refresh to update the package list."
+msgstr ""
+
+msgid "No description"
+msgstr ""
+
+msgid "Update Available"
+msgstr ""
+
+msgid "Installed"
+msgstr ""
+
+msgid "Not Installed"
+msgstr ""
+
+msgid "Working..."
+msgstr ""
+
+msgid "No packages found. Check /etc/pacman.conf and press Refresh."
+msgstr ""
+
+msgid "Package details are not available."
+msgstr ""
+
+msgid "Package Details"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Explicitly installed"
+msgstr ""
+
+msgid "Installed as a dependency"
+msgstr ""
+
+msgid "Package:"
+msgstr ""
+
+msgid "Version:"
+msgstr ""
+
+msgid "Repository:"
+msgstr ""
+
+msgid "Status:"
+msgstr ""
+
+msgid "Description:"
+msgstr ""
+
+msgid "URL:"
+msgstr ""
+
+msgid "Licenses:"
+msgstr ""
+
+msgid "Groups:"
+msgstr ""
+
+msgid "Download size:"
+msgstr ""
+
+msgid "Installed size:"
+msgstr ""
+
+msgid "Install reason:"
+msgstr ""
+
+msgid "Depends on:"
+msgstr ""
+
+msgid "Optional dependencies:"
+msgstr ""
+
+msgid "Required by:"
+msgstr ""
+
+msgid "Provides:"
+msgstr ""
+
+msgid "Packager:"
+msgstr ""
+
+msgid "Build date:"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Upgrade System First"
+msgstr ""
+
+msgid "Package"
+msgstr ""
+
+msgid "Version"
+msgstr ""
+
+msgid "Repository"
+msgstr ""
+
+msgid "Installed size"
+msgstr ""
+
+msgid "Download size"
+msgstr ""
+
+msgid "Disk space freed: %s"
+msgstr ""
+
+msgid "Download size: %s   •   Disk space used: %s"
+msgstr ""
+
+msgid "Dependencies that nothing else needs are removed together with the package."
+msgstr ""
+
+msgid "Package '%s' was installed successfully."
+msgstr ""
+
+msgid "Package '%s' was removed successfully."
+msgstr ""
+
+msgid "Package databases were refreshed successfully."
+msgstr ""
+
+msgid "System upgrade completed successfully."
+msgstr ""
+
+msgid "Failed to install package '%s'."
+msgstr ""
+
+msgid "Failed to remove package '%s'."
+msgstr ""
+
+msgid "Failed to refresh package databases."
+msgstr ""
+
+msgid "System upgrade failed."
+msgstr ""
+
+msgid "Pacman message:\n%s\n\nFull log: %s"
+msgstr ""
+
+msgid "(no output)"
+msgstr ""
+
+msgid "Installing..."
+msgstr ""
+
+msgid "Removing..."
+msgstr ""
+
+msgid "Refreshing package databases..."
+msgstr ""
+
+msgid "Upgrading system..."
+msgstr ""
+
+msgid "Cannot install '%s'"
+msgstr ""
+
+msgid "Install '%s'?"
+msgstr ""
+
+msgid "Install"
+msgstr ""
+
+msgid "'%s' cannot be removed"
+msgstr ""
+
+msgid "Cannot remove '%s'"
+msgstr ""
+
+msgid "Remove '%s'?"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Upgrade the whole system now?"
+msgstr ""
+
+msgid "This runs a full system upgrade (pacman -Syu) and may download many packages. Keep your computer plugged in and do not turn it off until it finishes."
+msgstr ""
+
+msgid "Upgrade System"
+msgstr ""
+
+msgid "No operations have been logged yet."
+msgstr ""
+
+msgid "Operations log:"
+msgstr ""
+
+msgid "An operation is still running."
+msgstr ""
+
+msgid "Closing now could leave the package database in an inconsistent state. Please wait until it finishes."
+msgstr ""
+
+msgid "Search packages... (Ctrl+F)"
+msgstr ""
+
+msgid "All Categories"
+msgstr ""
+
+msgid "All Repositories"
+msgstr ""
+
+msgid "Updates only"
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Package Name"
+msgstr ""
+
+msgid "Description"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Show details"
+msgstr ""
+
+msgid "About"
+msgstr ""
+
+msgid "Log"
+msgstr ""
+
+msgid "%d system update is available."
+msgid_plural "%d system updates are available."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "%u package will be removed:"
+msgid_plural "%u packages will be removed:"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "%u package will be installed:"
+msgid_plural "%u packages will be installed:"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Warning: %d system update is pending. Installing new software on an out-of-date system can break it (partial upgrade). Upgrading first is safer."
+msgid_plural "Warning: %d system updates are pending. Installing new software on an out-of-date system can break it (partial upgrade). Upgrading first is safer."
+msgstr[0] ""
+msgstr[1] ""

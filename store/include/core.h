@@ -7,10 +7,13 @@
 
 typedef struct {
     char *name;
-    char *version;
+    char *version;            /* version in the sync repository (or local) */
+    char *installed_version;  /* NULL when not installed                   */
     char *desc;
-    char *repo;
+    char *repo;               /* "local" for packages not in any repo      */
     gboolean installed;
+    gboolean update;          /* installed and a newer version exists      */
+    guint categories;         /* CAT_* bit mask (see logic.h)              */
 } PackageInfo;
 
 #endif

@@ -1,304 +1,97 @@
 # Helwan Software Store
 
-**A simple graphical package manager for Helwan Linux.**
+**A fast, safe graphical package manager for Helwan Linux.**
+Browse, search, inspect, install, remove and update software — with a preview
+of exactly what will change *before* anything privileged runs.
 
-Helwan Software Store provides a straightforward graphical interface for browsing, searching, installing, removing, and managing software packages on Helwan Linux.
-
-It uses the **Pacman package manager and libalpm**, while keeping the interface simple and focused.
-
----
-
-## For Everyday Users
-
-### What can I do with Helwan Software Store?
-
-Helwan Software Store lets you manage your software without having to type Pacman commands manually.
-
-You can:
-
-* Browse available packages.
-* Search for packages by name or description.
-* Filter packages by repository.
-* Filter packages by category.
-* See whether a package is:
-
-  * Installed
-  * Not Installed
-  * Update Available
-* Show only packages that have updates.
-* Install software.
-* Remove installed software.
-* Refresh package databases.
-* Upgrade the entire system.
-* View package details.
-* See operation progress while Pacman is working.
-
-### Simple Workflow
-
-1. Open **Helwan Software Store**.
-2. Find the software you want.
-3. Select the package.
-4. Choose **Install** or **Remove**.
-5. Confirm the operation when required.
-6. The store runs the required system operation with administrator privileges.
-7. The package list is refreshed after the operation.
-
-No complicated package-management commands are required.
+Uses **pacman + libalpm** underneath (no custom package system). GTK3 UI,
+English and Arabic (RTL) interface.
 
 ---
 
-## Package Information
+## Features
 
-When you select a package, the store can show information such as:
+* Instant start: the package list loads in a background thread; the window is
+  usable immediately. Sortable columns, multi-word search (`image editor`),
+  category / repository / "updates only" filters, live "showing X of Y" count.
+* **Preview before action**: install and remove show every package that will be
+  added/removed, download size and disk usage (dry run via `pacman --print`,
+  no root needed).
+* **Protected packages**: kernel, glibc, pacman, systemd, bootloader and the
+  Store itself cannot be removed from the GUI (also blocks removals that would
+  drag them along). Extend the list in `/etc/hel-store/protected.conf`.
+* **Partial-upgrade guard**: if system updates are pending, installing offers
+  "Upgrade System First".
+* Full package details: versions, repo, sizes, URL, licenses, dependencies,
+  optional deps, required-by, provides, packager, build date, install reason.
+* Real pacman output in a collapsible "Show details" pane, plus a persistent
+  log at `~/.local/state/hel-store/operations.log` (rotated at 1 MiB).
+* Update notifications through the tray; accurate without root when
+  `pacman-contrib` (`checkupdates`) is installed.
+* Detects `db.lck` and explains it instead of failing cryptically.
+* Single instance: starting the Store again raises the running window.
+* Arabic translation (`po/ar.po`) including correct Arabic plural forms.
 
-* Package name
-* Version
-* Description
-* Repository
-* Installation status
+## Operations
 
-This makes it easier to understand what you are about to install or remove.
+| Action | Command run (through `pkexec`) |
+|---|---|
+| Install | `pacman -S --needed --noconfirm --color=never <pkg>` |
+| Remove | `pacman -Rs --noconfirm --color=never <pkg>` |
+| Refresh | `pacman -Sy --noconfirm --color=never` |
+| Upgrade | `pacman -Syu --noconfirm --color=never` |
 
----
+pacman always runs with `LC_ALL=C` so progress parsing works in any language.
+Previews run `pacman -S --needed -p --print-format %n` / `pacman -Rs -p ...`
+unprivileged.
 
-## Updates
+> **Note on "Refresh"**: `pacman -Sy` followed by installing a single package
+> is the classic partial-upgrade trap on Arch. The Store therefore warns and
+> offers to upgrade first. Prefer **Upgrade System**; the tray's update count
+> does not need Refresh at all when `checkupdates` is available.
 
-Helwan Software Store can identify packages for which a newer version is available in the configured repositories.
+## Progress
 
-You can also enable the **Updates Only** filter to focus on packages with available updates.
-
-For complete system maintenance, the **Upgrade System** operation runs:
-
-```bash
-pacman -Syu
-```
-
----
-
-# For Advanced Users
-
-Helwan Software Store is not a replacement for the Arch Linux package system.
-
-It is a graphical frontend built around the existing Helwan Linux package infrastructure.
-
-## Backend
-
-The store uses:
-
-* **Pacman** for package operations.
-* **libalpm** for package and repository information.
-* **GTK3** for the graphical interface.
-* **pthread** for background operations.
-
-Administrative package operations are executed through:
-
-```text
-pkexec
-```
-
-This allows the system to request administrator authentication when required.
-
----
-
-## Supported Operations
-
-### Install
-
-The store performs package installation using:
-
-```bash
-pacman -S --needed
-```
-
-The graphical frontend also uses non-interactive operation flags so that Pacman can perform the operation without requiring terminal input.
-
-### Remove
-
-Package removal uses:
-
-```bash
-pacman -R
-```
-
-### Refresh Databases
-
-Repository databases can be refreshed using:
-
-```bash
-pacman -Sy
-```
-
-This operation refreshes the package databases only.
-
-It is **not** a full system upgrade.
-
-### Upgrade System
-
-A complete system upgrade uses:
-
-```bash
-pacman -Syu
-```
-
----
-
-## Repository Support
-
-The package list is obtained from the repositories configured for the system.
-
-The store also reads the configured repository information from:
-
-```text
-/etc/pacman.conf
-```
-
-Repository filtering therefore follows the repositories available to the system rather than using a separate software source database.
-
----
-
-## Package Detection
-
-Package information is obtained through **libalpm**.
-
-The store can determine whether a package is installed by checking the local Pacman database.
-
-It can also compare the installed package version with versions available in configured sync repositories to detect an available update.
-
----
+The bar combines pacman's stage messages and its `(n/m) installing ...`
+counters. It never goes backwards and only reaches 100 % when pacman exits
+successfully. Download progress is coarse (pacman does not report a total).
 
 ## Categories
 
-The graphical category system currently uses package information and naming heuristics to group software into categories such as:
+Whole-word matching on package name/description plus a curated list of
+well-known applications. Libraries, language bindings, fonts, dictionaries and
+locale packs are intentionally not placed in categories (they remain visible
+under *All Categories*). Categories: Multimedia, Games, Development, System
+Tools, Internet, Office, Graphics. The logic lives in `src/logic.c` and is
+unit-tested.
 
-* Multimedia
-* Games
-* Development
-* System Tools
+## Requirements
 
-These categories are a **frontend classification system** and are not additional Pacman repositories or official package metadata.
+`gtk3`, `pacman`, `polkit`, `libayatana-appindicator`.
+Optional: `pacman-contrib` (accurate update check), `libnotify` (notifications).
+Build: `gcc make pkgconf gettext`.
 
----
+## Build & test
 
-## Background Operations
-
-Package operations are performed in a background thread so that the GTK interface remains responsive while Pacman is running.
-
-The interface disables conflicting controls while an operation is in progress.
-
-After the operation finishes, the package information is reloaded.
-
----
-
-## Progress Reporting
-
-The store reads Pacman's output while an operation is running and extracts percentage information when Pacman reports it.
-
-The graphical progress bar therefore uses progress information coming from the actual Pacman process rather than an artificial animation.
-
-Because Pacman's textual output varies between operations and stages, a percentage is not guaranteed to be available continuously for every operation.
-
----
-
-## Security
-
-Helwan Software Store does not attempt to implement its own package installation system.
-
-Privileged package operations are delegated to:
-
-```text
-pkexec → pacman
+```bash
+cd store
+make            # builds hel-store and the translations
+make check      # unit tests (logic + backend with a fake pacman)
+./hel-store     # run from the source tree
+sudo make install
 ```
 
-Package management therefore remains under the control of the system's existing Pacman configuration and package databases.
+See `TESTING.md` for a full manual test checklist.
 
----
+## Project structure
 
-# Requirements
+See `diagram.txt`. `logic.c` has no GTK/libalpm dependency so it can be tested
+anywhere; `backend_alpm.c` serialises all libalpm access with a mutex and is
+safe to call from worker threads.
 
-A working Helwan Linux installation with:
+## License
 
-* GTK3
-* Pacman
-* libalpm
-* PolicyKit / `pkexec`
-* pthread
+GPL-3.0-or-later, see `LICENSE`.
 
-is required.
-
----
-
-# Building
-
-The project is written in **C** and uses GTK3 and libalpm.
-
-A typical build environment needs the development packages corresponding to:
-
-```text
-gtk3
-libalpm
-```
-
-and the standard C build tools.
-
----
-
-# Project Structure
-
-The main components are:
-
-```text
-main.c
-backend_alpm.c
-backend_alpm.h
-async_loader.c
-core.h
-ui_window.c
-ui_about.c
-ui.h
-icon_manager.c
-icon_manager.h
-```
-
-The backend handles communication with Pacman/libalpm, while the GTK frontend provides the graphical interface.
-
----
-
-# Design Philosophy
-
-Helwan Software Store follows a simple principle:
-
-> **Use the existing Linux package infrastructure instead of reinventing it.**
-
-The goal is to provide a practical graphical interface while keeping Pacman and libalpm at the core of package management.
-
-No unnecessary package-management layer is introduced between the user interface and the existing system tools.
-
----
-
-# Status
-
-Helwan Software Store is under active development.
-
-The current version focuses on the essential package-management workflow:
-
-**Browse → Search → Inspect → Install / Remove → Update**
-
-Additional functionality may be added over time without turning the application into an unnecessarily complicated package-management system.
-
----
-
-# License
-
-See the project's license file for the applicable licensing terms.
-
----
-
-## Helwan Linux
-
-Helwan Software Store is part of the **Helwan Linux** project.
-
-**Website:** https://helwan-linux.github.io/helwanlinux/
-
-**GitHub:** https://github.com/helwan-linux
-
-**Email:** [helwanlinux@gmail.com](mailto:helwanlinux@gmail.com)
+**Helwan Linux** — https://helwan-linux.github.io/helwanlinux/ ·
+https://github.com/helwan-linux · helwanlinux@gmail.com

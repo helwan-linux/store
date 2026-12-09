@@ -1,264 +1,322 @@
+/*
+ * backend_alpm.c - libalpm queries + pacman execution for Helwan Store.
+ *
+ * Design notes
+ *  - One alpm handle, protected by alpm_mutex. The handle is recreated after
+ *    every successful pacman run (pacman changes /var/lib/pacman behind our
+ *    back, libalpm caches).
+ *  - pacman is always run with LC_ALL=C so that progress parsing does not
+ *    depend on the user's language (Arabic pacman output would not match).
+ *  - Dry runs ("--print") need no root, so the UI can show exactly what will
+ *    be installed/removed before the user authenticates.
+ */
+#define _GNU_SOURCE
 
 #include "backend_alpm.h"
+#include "logic.h"
 
-#include <gtk/gtk.h>
+#include <glib/gi18n.h>
 
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
-#include <errno.h>
-
+#include <time.h>
 #include <unistd.h>
-#include <fcntl.h>
-#include <poll.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 
+/* Overridable so tests/test_backend.c can run against fake binaries. */
+#ifndef PACMAN_BIN
+#define PACMAN_BIN        "/usr/bin/pacman"
+#endif
+#ifndef PKEXEC_BIN
+#define PKEXEC_BIN        "/usr/bin/pkexec"
+#endif
+#ifndef DB_LOCK_FILE
+#define DB_LOCK_FILE      "/var/lib/pacman/db.lck"
+#endif
+#ifndef PROTECTED_CONF
+#define PROTECTED_CONF    "/etc/hel-store/protected.conf"
+#endif
+#define LOG_MAX_BYTES     (1024 * 1024)
+
+static GMutex alpm_mutex;
 static alpm_handle_t *handle = NULL;
 
-/* Progress callback */
+static GMutex cb_mutex;
 static BackendProgressCallback progress_callback = NULL;
 static void *progress_user_data = NULL;
-
-/* Output callback */
 static BackendOutputCallback output_callback = NULL;
 static void *output_user_data = NULL;
+
+static GMutex log_mutex;
+static char *log_path_cache = NULL;
+
+
+/* =========================================================
+ * Operations log
+ * ========================================================= */
+
+static const char *log_path_locked(void)
+{
+    if (log_path_cache)
+        return log_path_cache;
+
+    const char *state = g_getenv("XDG_STATE_HOME");
+    char *base;
+
+    if (state && *state)
+        base = g_strdup(state);
+    else
+        base = g_build_filename(g_get_home_dir(), ".local", "state", NULL);
+
+    char *dir = g_build_filename(base, "hel-store", NULL);
+
+    g_mkdir_with_parents(dir, 0700);
+
+    log_path_cache = g_build_filename(dir, "operations.log", NULL);
+
+    struct stat st;
+
+    if (stat(log_path_cache, &st) == 0 && st.st_size > LOG_MAX_BYTES) {
+        char *old = g_strconcat(log_path_cache, ".1", NULL);
+
+        rename(log_path_cache, old);
+        g_free(old);
+    }
+
+    g_free(dir);
+    g_free(base);
+
+    return log_path_cache;
+}
+
+const char *backend_log_path(void)
+{
+    g_mutex_lock(&log_mutex);
+    const char *p = log_path_locked();
+    g_mutex_unlock(&log_mutex);
+
+    return p;
+}
+
+static void log_line(const char *line)
+{
+    if (!line || !*line)
+        return;
+
+    g_mutex_lock(&log_mutex);
+
+    FILE *f = fopen(log_path_locked(), "a");
+
+    if (f) {
+        char ts[32];
+        time_t now = time(NULL);
+        struct tm tmv;
+
+        localtime_r(&now, &tmv);
+        strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmv);
+        fprintf(f, "[%s] %s\n", ts, line);
+        fclose(f);
+    }
+
+    g_mutex_unlock(&log_mutex);
+}
 
 
 /* =========================================================
  * Callbacks
  * ========================================================= */
 
-void backend_set_progress_callback(
-    BackendProgressCallback callback,
-    void *user_data)
+void backend_set_progress_callback(BackendProgressCallback callback, void *user_data)
 {
+    g_mutex_lock(&cb_mutex);
     progress_callback = callback;
     progress_user_data = user_data;
+    g_mutex_unlock(&cb_mutex);
 }
 
-
-void backend_set_output_callback(
-    BackendOutputCallback callback,
-    void *user_data)
+void backend_set_output_callback(BackendOutputCallback callback, void *user_data)
 {
+    g_mutex_lock(&cb_mutex);
     output_callback = callback;
     output_user_data = user_data;
+    g_mutex_unlock(&cb_mutex);
 }
 
-
-static void backend_report_progress(
-    const char *stage,
-    const char *package_name,
-    int percent)
+static void report_progress(const char *stage, const char *package_name, int percent)
 {
-    if (!progress_callback)
+    BackendProgressCallback cb;
+    void *ud;
+
+    g_mutex_lock(&cb_mutex);
+    cb = progress_callback;
+    ud = progress_user_data;
+    g_mutex_unlock(&cb_mutex);
+
+    if (!cb)
         return;
 
     if (percent < 0)
         percent = 0;
-
     if (percent > 100)
         percent = 100;
 
-    progress_callback(
-        stage ? stage : "",
-        package_name,
-        percent,
-        progress_user_data
-    );
+    cb(stage ? stage : "", package_name, percent, ud);
 }
 
-
-static void backend_report_output(
-    const char *output)
+static void report_output(const char *output)
 {
-    if (!output_callback || !output || !*output)
+    BackendOutputCallback cb;
+    void *ud;
+
+    if (!output || !*output)
         return;
 
-    output_callback(
-        output,
-        output_user_data
-    );
+    log_line(output);
+
+    g_mutex_lock(&cb_mutex);
+    cb = output_callback;
+    ud = output_user_data;
+    g_mutex_unlock(&cb_mutex);
+
+    if (cb)
+        cb(output, ud);
 }
 
 
 /* =========================================================
- * ALPM initialization
+ * ALPM initialization (alpm_mutex must be held)
  * ========================================================= */
 
-int backend_init(void)
+static gboolean db_registered(const char *name)
+{
+    for (alpm_list_t *i = alpm_get_syncdbs(handle); i; i = i->next) {
+        if (strcmp(alpm_db_get_name(i->data), name) == 0)
+            return TRUE;
+    }
+
+    return FALSE;
+}
+
+static void register_repo(const char *name)
+{
+    if (!name || !*name || db_registered(name))
+        return;
+
+    alpm_register_syncdb(handle, name, ALPM_SIG_PACKAGE_OPTIONAL);
+}
+
+static int init_locked(void)
 {
     alpm_errno_t err;
 
-    handle =
-        alpm_initialize(
-            "/",
-            "/var/lib/pacman",
-            &err
-        );
+    handle = alpm_initialize("/", "/var/lib/pacman", &err);
 
     if (!handle) {
-
-        fprintf(
-            stderr,
-            "ALPM Init Error: %s\n",
-            alpm_strerror(err)
-        );
-
+        fprintf(stderr, "ALPM Init Error: %s\n", alpm_strerror(err));
         return 0;
     }
 
-    FILE *f =
-        fopen(
-            "/etc/pacman.conf",
-            "r"
-        );
+    FILE *f = fopen("/etc/pacman.conf", "r");
 
-    if (f) {
-
-        char line[512];
-
-        while (fgets(
-            line,
-            sizeof(line),
-            f)) {
-
-            char *start = line;
-
-            while (*start &&
-                   isspace(
-                       (unsigned char)*start)) {
-
-                start++;
-            }
-
-            if (*start == '[') {
-
-                char *end =
-                    strchr(
-                        start,
-                        ']'
-                    );
-
-                if (end) {
-
-                    *end = '\0';
-
-                    char *repo_name =
-                        start + 1;
-
-                    if (strcasecmp(
-                            repo_name,
-                            "options"
-                        ) != 0) {
-
-                        alpm_register_syncdb(
-                            handle,
-                            repo_name,
-                            ALPM_SIG_PACKAGE_OPTIONAL
-                        );
-                    }
-                }
-            }
-        }
-
-        fclose(f);
-
-    } else {
-
-        alpm_register_syncdb(
-            handle,
-            "core",
-            ALPM_SIG_PACKAGE_OPTIONAL
-        );
-
-        alpm_register_syncdb(
-            handle,
-            "extra",
-            ALPM_SIG_PACKAGE_OPTIONAL
-        );
-
-        alpm_register_syncdb(
-            handle,
-            "helwan",
-            ALPM_SIG_PACKAGE_OPTIONAL
-        );
+    if (!f) {
+        register_repo("core");
+        register_repo("extra");
+        register_repo("helwan");
+        return 1;
     }
+
+    char line[512];
+
+    while (fgets(line, sizeof(line), f)) {
+        char *s = g_strstrip(line);
+
+        if (*s != '[')
+            continue;
+
+        char *end = strchr(s, ']');
+
+        if (!end)
+            continue;
+
+        *end = '\0';
+
+        if (strcasecmp(s + 1, "options") != 0)
+            register_repo(s + 1);
+    }
+
+    fclose(f);
 
     return 1;
 }
 
-
-/* =========================================================
- * ALPM state refresh
- *
- * pacman is executed as an external process.
- * After pacman changes /var/lib/pacman, the existing
- * ALPM handle may still contain cached package data.
- *
- * Recreating the handle makes all package queries
- * read the current local and sync database state.
- * ========================================================= */
-
-static int backend_reload_handle(void)
+int backend_init(void)
 {
+    g_mutex_lock(&alpm_mutex);
+
     if (handle) {
-
         alpm_release(handle);
-
         handle = NULL;
     }
 
-    return backend_init();
-}
+    int ok = init_locked();
 
+    g_mutex_unlock(&alpm_mutex);
+
+    return ok;
+}
 
 void backend_cleanup(void)
 {
+    g_mutex_lock(&alpm_mutex);
+
     if (handle) {
-
         alpm_release(handle);
-
         handle = NULL;
     }
+
+    g_mutex_unlock(&alpm_mutex);
 }
 
 
 /* =========================================================
- * ANSI cleanup
+ * Small helpers
  * ========================================================= */
 
-static void strip_ansi_sequences(
-    char *text)
+static char **make_env(void)
 {
-    if (!text)
-        return;
+    char **env = g_get_environ();
 
+    env = g_environ_setenv(env, "LC_ALL", "C", TRUE);
+    env = g_environ_setenv(env, "LANGUAGE", "C", TRUE);
+
+    return env;
+}
+
+/* Cleans one raw output line: strips ANSI escapes, whitespace. NULL if empty. */
+static char *clean_line(const char *raw, gsize length)
+{
+    char *text = g_strndup(raw, length);
     char *src = text;
     char *dst = text;
 
     while (*src) {
-
         if ((unsigned char)*src == 0x1b) {
-
             src++;
 
             if (*src == '[') {
-
                 src++;
 
-                while (*src &&
-                       !(*src >= '@' &&
-                         *src <= '~')) {
-
+                while (*src && !(*src >= '@' && *src <= '~'))
                     src++;
-                }
 
                 if (*src)
                     src++;
-
-                continue;
             }
 
             continue;
@@ -268,1253 +326,907 @@ static void strip_ansi_sequences(
     }
 
     *dst = '\0';
-}
 
+    g_strstrip(text);
 
-/* =========================================================
- * Clean one output line
- * ========================================================= */
-
-static char *clean_output_line(
-    const char *line,
-    gsize length)
-{
-    if (!line || length == 0)
-        return NULL;
-
-    char *text =
-        g_malloc(
-            length + 1
-        );
-
-    memcpy(
-        text,
-        line,
-        length
-    );
-
-    text[length] = '\0';
-
-    strip_ansi_sequences(text);
-
-    char *start = text;
-
-    while (*start &&
-           isspace(
-               (unsigned char)*start)) {
-
-        start++;
-    }
-
-    char *end =
-        start + strlen(start);
-
-    while (end > start &&
-           isspace(
-               (unsigned char)end[-1])) {
-
-        end--;
-    }
-
-    *end = '\0';
-
-    if (!*start) {
-
+    if (!*text) {
         g_free(text);
-
         return NULL;
-    }
-
-    if (start != text) {
-
-        memmove(
-            text,
-            start,
-            strlen(start) + 1
-        );
     }
 
     return text;
 }
 
-
-/* =========================================================
- * Progress detection
- * ========================================================= */
-
-static int detect_progress(
-    const char *text,
-    int current_percent)
+gboolean backend_is_db_locked(void)
 {
-    if (!text || !*text)
-        return current_percent;
+    return access(DB_LOCK_FILE, F_OK) == 0;
+}
 
-    int percent =
-        current_percent;
+gboolean backend_is_protected(const char *package_name)
+{
+    return logic_is_protected(package_name, PROTECTED_CONF);
+}
 
-    if (strstr(
-            text,
-            "resolving dependencies"
-        ) != NULL) {
+static char *join_strings(alpm_list_t *list)
+{
+    GString *s = g_string_new(NULL);
 
-        percent = 10;
+    for (alpm_list_t *i = list; i; i = i->next) {
+        if (s->len)
+            g_string_append(s, ", ");
 
-    } else if (strstr(
-                   text,
-                   "looking for conflicting packages"
-               ) != NULL) {
-
-        percent = 20;
-
-    } else if (
-        strstr(text, "Retrieving packages") != NULL ||
-        strstr(text, "Downloading") != NULL ||
-        strstr(text, "downloading") != NULL) {
-
-        percent = 40;
-
-    } else if (strstr(
-                   text,
-                   "checking keyring"
-               ) != NULL) {
-
-        percent = 55;
-
-    } else if (strstr(
-                   text,
-                   "checking package integrity"
-               ) != NULL) {
-
-        percent = 60;
-
-    } else if (strstr(
-                   text,
-                   "loading package files"
-               ) != NULL) {
-
-        percent = 70;
-
-    } else if (strstr(
-                   text,
-                   "checking for file conflicts"
-               ) != NULL) {
-
-        percent = 80;
-
-    } else if (
-        strstr(text, "installing") != NULL ||
-        strstr(text, "removing") != NULL) {
-
-        percent = 90;
+        g_string_append(s, (const char *)i->data);
     }
 
-    const char *p = text;
+    return g_string_free(s, FALSE);
+}
 
-    while (*p) {
+static char *join_deps(alpm_list_t *list)
+{
+    GString *s = g_string_new(NULL);
 
-        if (isdigit(
-                (unsigned char)*p)) {
+    for (alpm_list_t *i = list; i; i = i->next) {
+        char *dep = alpm_dep_compute_string(i->data);
 
-            char *endptr = NULL;
+        if (!dep)
+            continue;
 
-            long value =
-                strtol(
-                    p,
-                    &endptr,
-                    10
-                );
+        if (s->len)
+            g_string_append(s, ", ");
 
-            if (endptr &&
-                *endptr == '%' &&
-                value >= 0 &&
-                value <= 100) {
+        g_string_append(s, dep);
+        free(dep);
+    }
 
-                percent =
-                    (int)value;
-            }
+    return g_string_free(s, FALSE);
+}
 
-            p =
-                endptr
-                    ? endptr
-                    : p + 1;
+/* Empty strings become NULL so the UI can skip the row. */
+static char *null_if_empty(char *s)
+{
+    if (s && !*s) {
+        g_free(s);
+        return NULL;
+    }
 
-        } else {
+    return s;
+}
 
-            p++;
+/* First sync package with this name (pacman precedence), or NULL. */
+static alpm_pkg_t *find_sync_pkg(const char *name, const char **repo_out)
+{
+    for (alpm_list_t *i = alpm_get_syncdbs(handle); i; i = i->next) {
+        alpm_pkg_t *pkg = alpm_db_get_pkg(i->data, name);
+
+        if (pkg) {
+            if (repo_out)
+                *repo_out = alpm_db_get_name(i->data);
+
+            return pkg;
         }
     }
 
-    return percent;
+    return NULL;
 }
 
 
 /* =========================================================
- * Process complete lines from a stream
+ * Package queries
  * ========================================================= */
 
-static void process_output_buffer(
-    GString *buffer,
-    const char *stage,
-    const char *package_name,
-    int *current_percent,
-    char **last_message)
+void backend_free_package_info(PackageInfo *info)
 {
-    if (!buffer ||
-        buffer->len == 0) {
-
+    if (!info)
         return;
+
+    g_free(info->name);
+    g_free(info->version);
+    g_free(info->installed_version);
+    g_free(info->desc);
+    g_free(info->repo);
+    g_free(info);
+}
+
+void backend_free_package_list(GList *list)
+{
+    g_list_free_full(list, (GDestroyNotify)backend_free_package_info);
+}
+
+static PackageInfo *new_info(alpm_pkg_t *pkg, const char *repo,
+                             alpm_pkg_t *local)
+{
+    PackageInfo *info = g_new0(PackageInfo, 1);
+
+    info->name = g_strdup(alpm_pkg_get_name(pkg));
+    info->version = g_strdup(alpm_pkg_get_version(pkg));
+    info->desc = g_strdup(alpm_pkg_get_desc(pkg));
+    info->repo = g_strdup(repo);
+    info->installed = (local != NULL);
+
+    if (local) {
+        const char *lv = alpm_pkg_get_version(local);
+
+        info->installed_version = g_strdup(lv);
+        info->update = (pkg != local &&
+                        alpm_pkg_vercmp(info->version, lv) > 0);
     }
 
-    while (TRUE) {
+    info->categories = logic_classify(info->name, info->desc);
 
-        gssize separator = -1;
+    return info;
+}
 
-        for (gsize i = 0;
-             i < buffer->len;
-             i++) {
+GList *backend_get_all_packages(void)
+{
+    GList *list = NULL;
 
-            if (buffer->str[i] == '\n' ||
-                buffer->str[i] == '\r') {
+    g_mutex_lock(&alpm_mutex);
 
-                separator =
-                    (gssize)i;
+    if (!handle) {
+        g_mutex_unlock(&alpm_mutex);
+        return NULL;
+    }
 
+    alpm_db_t *local_db = alpm_get_localdb(handle);
+    GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
+
+    for (alpm_list_t *i = alpm_get_syncdbs(handle); i; i = i->next) {
+        alpm_db_t *db = i->data;
+        const char *dbname = alpm_db_get_name(db);
+
+        for (alpm_list_t *j = alpm_db_get_pkgcache(db); j; j = j->next) {
+            alpm_pkg_t *pkg = j->data;
+            const char *name = alpm_pkg_get_name(pkg);
+
+            /* Same package in several repos: first one wins, like pacman. */
+            if (g_hash_table_contains(seen, name))
+                continue;
+
+            PackageInfo *info =
+                new_info(pkg, dbname, alpm_db_get_pkg(local_db, name));
+
+            g_hash_table_add(seen, info->name);
+            list = g_list_prepend(list, info);
+        }
+    }
+
+    /* Installed packages that no enabled repository provides. */
+    for (alpm_list_t *j = alpm_db_get_pkgcache(local_db); j; j = j->next) {
+        alpm_pkg_t *pkg = j->data;
+
+        if (g_hash_table_contains(seen, alpm_pkg_get_name(pkg)))
+            continue;
+
+        PackageInfo *info = new_info(pkg, "local", pkg);
+
+        g_hash_table_add(seen, info->name);
+        list = g_list_prepend(list, info);
+    }
+
+    g_hash_table_destroy(seen);
+    g_mutex_unlock(&alpm_mutex);
+
+    return g_list_reverse(list);
+}
+
+GList *backend_get_repo_names(void)
+{
+    GList *names = NULL;
+
+    g_mutex_lock(&alpm_mutex);
+
+    if (handle) {
+        for (alpm_list_t *i = alpm_get_syncdbs(handle); i; i = i->next)
+            names = g_list_prepend(names, g_strdup(alpm_db_get_name(i->data)));
+    }
+
+    g_mutex_unlock(&alpm_mutex);
+
+    return g_list_reverse(names);
+}
+
+gboolean backend_package_has_update(const char *package_name)
+{
+    gboolean result = FALSE;
+
+    if (!package_name)
+        return FALSE;
+
+    g_mutex_lock(&alpm_mutex);
+
+    if (handle) {
+        alpm_pkg_t *local = alpm_db_get_pkg(alpm_get_localdb(handle), package_name);
+
+        if (local)
+            result = alpm_sync_get_new_version(local, alpm_get_syncdbs(handle)) != NULL;
+    }
+
+    g_mutex_unlock(&alpm_mutex);
+
+    return result;
+}
+
+int backend_get_update_count(void)
+{
+    int count = 0;
+
+    g_mutex_lock(&alpm_mutex);
+
+    if (handle) {
+        alpm_list_t *syncdbs = alpm_get_syncdbs(handle);
+
+        for (alpm_list_t *i = alpm_db_get_pkgcache(alpm_get_localdb(handle));
+             i; i = i->next) {
+            if (alpm_sync_get_new_version(i->data, syncdbs))
+                count++;
+        }
+    }
+
+    g_mutex_unlock(&alpm_mutex);
+
+    return count;
+}
+
+gboolean backend_system_has_updates(void)
+{
+    return backend_get_update_count() > 0;
+}
+
+int backend_checkupdates_count(void)
+{
+    char *prog = g_find_program_in_path("checkupdates");
+
+    if (!prog)
+        return -1;
+
+    char *argv[] = { prog, NULL };
+    char **env = make_env();
+    char *out = NULL;
+    int status = 0;
+    GError *error = NULL;
+
+    gboolean ok = g_spawn_sync(
+        NULL, argv, env,
+        G_SPAWN_STDIN_FROM_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+        NULL, NULL, &out, NULL, &status, &error);
+
+    g_strfreev(env);
+    g_free(prog);
+
+    if (!ok) {
+        g_clear_error(&error);
+        return -1;
+    }
+
+    int result = -1;
+
+    if (WIFEXITED(status)) {
+        int code = WEXITSTATUS(status);
+
+        if (code == 2) {
+            result = 0;
+        } else if (code == 0) {
+            result = 0;
+
+            for (const char *p = out; p && *p; ) {
+                const char *nl = strchr(p, '\n');
+                gsize len = nl ? (gsize)(nl - p) : strlen(p);
+
+                if (len > 0)
+                    result++;
+
+                p = nl ? nl + 1 : p + len;
+            }
+        }
+    }
+
+    g_free(out);
+
+    return result;
+}
+
+
+/* =========================================================
+ * Package details
+ * ========================================================= */
+
+void backend_package_details_free(PackageDetails *d)
+{
+    if (!d)
+        return;
+
+    g_free(d->name);
+    g_free(d->version);
+    g_free(d->installed_version);
+    g_free(d->repo);
+    g_free(d->desc);
+    g_free(d->url);
+    g_free(d->licenses);
+    g_free(d->groups);
+    g_free(d->depends);
+    g_free(d->optdepends);
+    g_free(d->required_by);
+    g_free(d->provides);
+    g_free(d->packager);
+    g_free(d->build_date);
+    g_free(d->reason);
+    g_free(d);
+}
+
+PackageDetails *backend_get_package_details(const char *name)
+{
+    if (!name)
+        return NULL;
+
+    g_mutex_lock(&alpm_mutex);
+
+    if (!handle) {
+        g_mutex_unlock(&alpm_mutex);
+        return NULL;
+    }
+
+    const char *repo = NULL;
+    alpm_pkg_t *local = alpm_db_get_pkg(alpm_get_localdb(handle), name);
+    alpm_pkg_t *sync = find_sync_pkg(name, &repo);
+    alpm_pkg_t *pkg = sync ? sync : local;
+
+    if (!pkg) {
+        g_mutex_unlock(&alpm_mutex);
+        return NULL;
+    }
+
+    PackageDetails *d = g_new0(PackageDetails, 1);
+
+    d->name = g_strdup(alpm_pkg_get_name(pkg));
+    d->version = g_strdup(alpm_pkg_get_version(pkg));
+    d->repo = g_strdup(sync ? repo : "local");
+    d->desc = g_strdup(alpm_pkg_get_desc(pkg));
+    d->url = g_strdup(alpm_pkg_get_url(pkg));
+    d->packager = g_strdup(alpm_pkg_get_packager(pkg));
+    d->installed = (local != NULL);
+    d->download_size = sync ? (gint64)alpm_pkg_get_size(sync) : 0;
+    d->installed_size = (gint64)alpm_pkg_get_isize(pkg);
+
+    if (local) {
+        d->installed_version = g_strdup(alpm_pkg_get_version(local));
+        d->update = (sync && alpm_pkg_vercmp(d->version, d->installed_version) > 0);
+
+        d->reason = g_strdup(
+            alpm_pkg_get_reason(local) == ALPM_PKG_REASON_EXPLICIT
+                ? "explicit" : "dependency");
+
+        alpm_list_t *req = alpm_pkg_compute_requiredby(local);
+
+        d->required_by = null_if_empty(join_strings(req));
+        alpm_list_free_inner(req, free);
+        alpm_list_free(req);
+    }
+
+    d->licenses = null_if_empty(join_strings(alpm_pkg_get_licenses(pkg)));
+    d->groups = null_if_empty(join_strings(alpm_pkg_get_groups(pkg)));
+    d->depends = null_if_empty(join_deps(alpm_pkg_get_depends(pkg)));
+    d->optdepends = null_if_empty(join_deps(alpm_pkg_get_optdepends(pkg)));
+    d->provides = null_if_empty(join_deps(alpm_pkg_get_provides(pkg)));
+
+    alpm_time_t built = alpm_pkg_get_builddate(pkg);
+
+    if (built > 0) {
+        GDateTime *dt = g_date_time_new_from_unix_utc((gint64)built);
+
+        if (dt) {
+            d->build_date = g_date_time_format(dt, "%Y-%m-%d");
+            g_date_time_unref(dt);
+        }
+    }
+
+    g_mutex_unlock(&alpm_mutex);
+
+    return d;
+}
+
+
+/* =========================================================
+ * Preview (dry run, no root)
+ * ========================================================= */
+
+void backend_preview_free(PackagePreview *p)
+{
+    if (!p)
+        return;
+
+    for (GList *l = p->items; l; l = l->next) {
+        PreviewItem *it = l->data;
+
+        g_free(it->name);
+        g_free(it->version);
+        g_free(it->repo);
+        g_free(it);
+    }
+
+    g_list_free(p->items);
+    g_free(p->message);
+    g_free(p);
+}
+
+/* Runs pacman, captures output. Returns TRUE when pacman exited with 0. */
+static gboolean run_capture(const char *const *argv, char **out, char **err)
+{
+    char **env = make_env();
+    int status = 0;
+    GError *error = NULL;
+
+    *out = NULL;
+    *err = NULL;
+
+    gboolean spawned = g_spawn_sync(
+        NULL, (char **)argv, env, G_SPAWN_STDIN_FROM_DEV_NULL,
+        NULL, NULL, out, err, &status, &error);
+
+    g_strfreev(env);
+
+    if (!spawned) {
+        *err = g_strdup(error ? error->message : "Failed to start pacman.");
+        g_clear_error(&error);
+        return FALSE;
+    }
+
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+static char *preview_error_text(const char *err, const char *fallback)
+{
+    char *text = err ? g_strdup(err) : g_strdup("");
+
+    g_strstrip(text);
+
+    if (!*text) {
+        g_free(text);
+        return g_strdup(fallback);
+    }
+
+    /* keep it short enough for a dialog */
+    if (strlen(text) > 1500)
+        strcpy(text + 1497, "...");
+
+    return text;
+}
+
+static PackagePreview *preview_new_error(const char *fmt, const char *arg)
+{
+    PackagePreview *p = g_new0(PackagePreview, 1);
+
+    p->ok = FALSE;
+    p->message = g_strdup_printf(fmt, arg);
+
+    return p;
+}
+
+static PackagePreview *build_preview(const char *package_name, gboolean removal)
+{
+    if (!package_name || !*package_name)
+        return preview_new_error("%s", _("No package selected."));
+
+    if (access(PACMAN_BIN, X_OK) != 0)
+        return preview_new_error("%s", _("pacman was not found on this system."));
+
+    if (removal && backend_is_protected(package_name)) {
+        PackagePreview *p = preview_new_error(
+            _("'%s' is a protected system package and cannot be removed from the Store."),
+            package_name);
+
+        p->blocked = TRUE;
+        return p;
+    }
+
+    const char *argv_install[] = {
+        PACMAN_BIN, "-S", "--needed", "--noconfirm", "--color=never",
+        "-p", "--print-format", "%n", package_name, NULL
+    };
+    const char *argv_remove[] = {
+        PACMAN_BIN, "-Rs", "--noconfirm", "--color=never",
+        "-p", "--print-format", "%n", package_name, NULL
+    };
+
+    char *out = NULL, *err = NULL;
+    gboolean ok = run_capture(removal ? argv_remove : argv_install, &out, &err);
+
+    if (!ok) {
+        PackagePreview *p = g_new0(PackagePreview, 1);
+
+        p->message = preview_error_text(err, _("pacman could not prepare this operation."));
+        g_free(out);
+        g_free(err);
+
+        return p;
+    }
+
+    PackagePreview *p = g_new0(PackagePreview, 1);
+    char **lines = g_strsplit(out ? out : "", "\n", -1);
+
+    g_mutex_lock(&alpm_mutex);
+
+    for (int i = 0; lines[i]; i++) {
+        char *name = g_strstrip(lines[i]);
+
+        if (!*name || strchr(name, ' '))
+            continue;
+
+        PreviewItem *it = g_new0(PreviewItem, 1);
+        it->name = g_strdup(name);
+
+        if (handle) {
+            if (removal) {
+                alpm_pkg_t *lp = alpm_db_get_pkg(alpm_get_localdb(handle), name);
+
+                if (lp) {
+                    it->version = g_strdup(alpm_pkg_get_version(lp));
+                    it->repo = g_strdup("local");
+                    it->installed_size = (gint64)alpm_pkg_get_isize(lp);
+                }
+            } else {
+                const char *repo = NULL;
+                alpm_pkg_t *sp = find_sync_pkg(name, &repo);
+
+                if (sp) {
+                    it->version = g_strdup(alpm_pkg_get_version(sp));
+                    it->repo = g_strdup(repo);
+                    it->download_size = (gint64)alpm_pkg_get_size(sp);
+                    it->installed_size = (gint64)alpm_pkg_get_isize(sp);
+                }
+            }
+        }
+
+        p->total_download += it->download_size;
+        p->total_installed += it->installed_size;
+
+        /* requested package first */
+        if (strcmp(name, package_name) == 0)
+            p->items = g_list_prepend(p->items, it);
+        else
+            p->items = g_list_append(p->items, it);
+    }
+
+    g_mutex_unlock(&alpm_mutex);
+
+    g_strfreev(lines);
+    g_free(out);
+    g_free(err);
+
+    if (!p->items) {
+        p->message = g_strdup_printf(
+            removal ? _("Nothing to remove: '%s' is not installed.")
+                    : _("Nothing to do: '%s' is already installed."),
+            package_name);
+        return p;
+    }
+
+    if (removal) {
+        for (GList *l = p->items; l; l = l->next) {
+            PreviewItem *it = l->data;
+
+            if (backend_is_protected(it->name)) {
+                p->blocked = TRUE;
+                p->message = g_strdup_printf(
+                    _("This would also remove the protected system package '%s'."),
+                    it->name);
+                return p;
+            }
+        }
+    }
+
+    p->ok = TRUE;
+
+    return p;
+}
+
+PackagePreview *backend_preview_install(const char *package_name)
+{
+    return build_preview(package_name, FALSE);
+}
+
+PackagePreview *backend_preview_remove(const char *package_name)
+{
+    return build_preview(package_name, TRUE);
+}
+
+
+/* =========================================================
+ * Run pacman through pkexec (worker thread)
+ * ========================================================= */
+
+typedef struct {
+    int fd;
+    gboolean open;
+    GString *buf;
+} Stream;
+
+typedef struct {
+    const char *package_name;
+    int percent;
+    char *last_message;   /* last non-progress-bar line */
+    char *last_error;     /* last line containing "error" */
+} RunState;
+
+static void emit_line(RunState *st, const char *line)
+{
+    gboolean is_bar = strchr(line, '[') && strchr(line, '%');
+    int before = st->percent;
+
+    st->percent = logic_progress_update(line, st->percent);
+
+    if (!is_bar) {
+        g_free(st->last_message);
+        st->last_message = g_strdup(line);
+
+        if (strstr(line, "error") || strstr(line, "failed")) {
+            g_free(st->last_error);
+            st->last_error = g_strdup(line);
+        }
+
+        report_output(line);
+        report_progress(line, st->package_name, st->percent);
+
+    } else if (st->percent != before) {
+        /* progress bars update many times per second: forward only changes */
+        report_progress(line, st->package_name, st->percent);
+    }
+}
+
+static void flush_stream_lines(Stream *s, RunState *st, gboolean final)
+{
+    for (;;) {
+        gsize sep = 0;
+        gboolean found = FALSE;
+
+        for (; sep < s->buf->len; sep++) {
+            char c = s->buf->str[sep];
+
+            if (c == '\n' || c == '\r') {
+                found = TRUE;
                 break;
             }
         }
 
-        if (separator < 0)
+        if (!found)
             break;
 
-        gsize line_length =
-            (gsize)separator;
+        char *line = clean_line(s->buf->str, sep);
 
-        char *line =
-            clean_output_line(
-                buffer->str,
-                line_length
-            );
+        g_string_erase(s->buf, 0, (gssize)sep + 1);
 
-        gsize remove_length =
-            (gsize)separator + 1;
-
-        if (remove_length < buffer->len &&
-            buffer->str[remove_length] == '\n' &&
-            buffer->str[separator] == '\r') {
-
-            remove_length++;
+        if (line) {
+            emit_line(st, line);
+            g_free(line);
         }
-
-        g_string_erase(
-            buffer,
-            0,
-            remove_length
-        );
-
-        if (!line)
-            continue;
-
-        *current_percent =
-            detect_progress(
-                line,
-                *current_percent
-            );
-
-        if (last_message) {
-
-            g_free(*last_message);
-
-            *last_message =
-                g_strdup(line);
-        }
-
-        backend_report_output(
-            line
-        );
-
-        backend_report_progress(
-            line,
-            package_name,
-            *current_percent
-        );
-
-        g_free(line);
     }
 
-    if (buffer->len > 8192) {
+    if (final && s->buf->len > 0) {
+        char *line = clean_line(s->buf->str, s->buf->len);
 
-        g_string_erase(
-            buffer,
-            0,
-            buffer->len - 4096
-        );
+        g_string_set_size(s->buf, 0);
+
+        if (line) {
+            emit_line(st, line);
+            g_free(line);
+        }
     }
+
+    /* never let a runaway line eat memory */
+    if (s->buf->len > 16384)
+        g_string_erase(s->buf, 0, s->buf->len - 4096);
 }
 
-
-/* =========================================================
- * Run pacman
- * ========================================================= */
-
-static int backend_run_pacman(
-    char *const argv[],
-    const char *stage,
-    const char *package_name)
+static void pump_stream(Stream *s, RunState *st)
 {
+    char chunk[4096];
+    ssize_t n = read(s->fd, chunk, sizeof(chunk));
+
+    if (n > 0) {
+        g_string_append_len(s->buf, chunk, n);
+        flush_stream_lines(s, st, FALSE);
+        return;
+    }
+
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+        return;
+
+    flush_stream_lines(s, st, TRUE);
+    close(s->fd);
+    s->fd = -1;
+    s->open = FALSE;
+}
+
+static void fail(const char *package_name, const char *message)
+{
+    fprintf(stderr, "%s\n", message);
+    report_output(message);
+    report_progress(message, package_name, 0);
+}
+
+static int run_pacman(char *const argv[], const char *stage,
+                      const char *package_name)
+{
+    if (backend_is_db_locked()) {
+        fail(package_name,
+             _("Another package manager is running, or an earlier operation was "
+               "interrupted (/var/lib/pacman/db.lck exists). Close the other program; "
+               "if none is running, remove the stale lock file and try again."));
+        return 0;
+    }
+
+    char *header = g_strdup_printf("=== %s %s ===", stage, package_name ? package_name : "");
+
+    log_line(header);
+    g_free(header);
+
+    RunState st = { package_name, 5, NULL, NULL };
+
+    /* empty stage: keep the (translated) label the UI already shows */
+    report_progress("", package_name, st.percent);
+
+    char **env = make_env();
+    GPid pid = 0;
+    gint out_fd = -1, err_fd = -1;
     GError *error = NULL;
 
-    GPid child_pid = 0;
+    gboolean spawned = g_spawn_async_with_pipes(
+        NULL, (char **)argv, env,
+        G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDIN_FROM_DEV_NULL,
+        NULL, NULL, &pid, NULL, &out_fd, &err_fd, &error);
 
-    gint stdout_fd = -1;
-    gint stderr_fd = -1;
-
-    gboolean stdout_open = TRUE;
-    gboolean stderr_open = TRUE;
-
-    int status = 0;
-    int current_percent = 5;
-
-    GString *stdout_buffer =
-        g_string_new(NULL);
-
-    GString *stderr_buffer =
-        g_string_new(NULL);
-
-    char *last_message = NULL;
-
-    if (!stdout_buffer ||
-        !stderr_buffer) {
-
-        if (stdout_buffer)
-            g_string_free(
-                stdout_buffer,
-                TRUE
-            );
-
-        if (stderr_buffer)
-            g_string_free(
-                stderr_buffer,
-                TRUE
-            );
-
-        return 0;
-    }
-
-    backend_report_progress(
-        stage,
-        package_name,
-        current_percent
-    );
-
-    backend_report_output(
-        stage
-    );
-
-    gboolean spawned =
-        g_spawn_async_with_pipes(
-            NULL,
-            (gchar **)argv,
-            NULL,
-            G_SPAWN_DO_NOT_REAP_CHILD,
-            NULL,
-            NULL,
-            &child_pid,
-            NULL,
-            &stdout_fd,
-            &stderr_fd,
-            &error
-        );
+    g_strfreev(env);
 
     if (!spawned) {
-
-        const char *message =
-            error
-                ? error->message
-                : "Failed to start pacman.";
-
-        fprintf(
-            stderr,
-            "Failed to execute pacman: %s\n",
-            message
-        );
-
-        backend_report_output(
-            message
-        );
-
-        backend_report_progress(
-            message,
-            package_name,
-            0
-        );
-
-        if (error)
-            g_error_free(error);
-
-        g_string_free(
-            stdout_buffer,
-            TRUE
-        );
-
-        g_string_free(
-            stderr_buffer,
-            TRUE
-        );
-
+        fail(package_name, error ? error->message : _("Failed to start pacman."));
+        g_clear_error(&error);
         return 0;
     }
 
-    int flags;
+    fcntl(out_fd, F_SETFL, fcntl(out_fd, F_GETFL, 0) | O_NONBLOCK);
+    fcntl(err_fd, F_SETFL, fcntl(err_fd, F_GETFL, 0) | O_NONBLOCK);
 
-    flags =
-        fcntl(
-            stdout_fd,
-            F_GETFL,
-            0
-        );
+    Stream streams[2] = {
+        { out_fd, TRUE, g_string_new(NULL) },
+        { err_fd, TRUE, g_string_new(NULL) }
+    };
 
-    if (flags >= 0) {
-
-        fcntl(
-            stdout_fd,
-            F_SETFL,
-            flags | O_NONBLOCK
-        );
-    }
-
-    flags =
-        fcntl(
-            stderr_fd,
-            F_GETFL,
-            0
-        );
-
-    if (flags >= 0) {
-
-        fcntl(
-            stderr_fd,
-            F_SETFL,
-            flags | O_NONBLOCK
-        );
-    }
-
-    char buffer[4096];
-
-    while (stdout_open ||
-           stderr_open) {
-
-        struct pollfd poll_fds[2];
-
+    while (streams[0].open || streams[1].open) {
+        struct pollfd fds[2];
+        int idx[2];
         int count = 0;
 
-        int stdout_index = -1;
-        int stderr_index = -1;
-
-        if (stdout_open) {
-
-            stdout_index = count;
-
-            poll_fds[count].fd =
-                stdout_fd;
-
-            poll_fds[count].events =
-                POLLIN |
-                POLLHUP |
-                POLLERR;
-
-            poll_fds[count].revents = 0;
-
-            count++;
-        }
-
-        if (stderr_open) {
-
-            stderr_index = count;
-
-            poll_fds[count].fd =
-                stderr_fd;
-
-            poll_fds[count].events =
-                POLLIN |
-                POLLHUP |
-                POLLERR;
-
-            poll_fds[count].revents = 0;
-
-            count++;
-        }
-
-        int poll_result =
-            poll(
-                poll_fds,
-                count,
-                200
-            );
-
-        if (poll_result < 0) {
-
-            if (errno == EINTR)
+        for (int i = 0; i < 2; i++) {
+            if (!streams[i].open)
                 continue;
 
+            fds[count].fd = streams[i].fd;
+            fds[count].events = POLLIN;
+            fds[count].revents = 0;
+            idx[count] = i;
+            count++;
+        }
+
+        int r = poll(fds, count, 500);
+
+        if (r < 0) {
+            if (errno == EINTR)
+                continue;
             break;
         }
 
-        if (stdout_open &&
-            stdout_index >= 0 &&
-            (
-                poll_fds[stdout_index].revents &
-                (POLLIN |
-                 POLLHUP |
-                 POLLERR)
-            )) {
-
-            ssize_t bytes =
-                read(
-                    stdout_fd,
-                    buffer,
-                    sizeof(buffer) - 1
-                );
-
-            if (bytes > 0) {
-
-                buffer[bytes] = '\0';
-
-                g_string_append_len(
-                    stdout_buffer,
-                    buffer,
-                    bytes
-                );
-
-                process_output_buffer(
-                    stdout_buffer,
-                    stage,
-                    package_name,
-                    &current_percent,
-                    &last_message
-                );
-
-            } else if (bytes == 0) {
-
-                if (stdout_buffer->len > 0) {
-
-                    char *line =
-                        clean_output_line(
-                            stdout_buffer->str,
-                            stdout_buffer->len
-                        );
-
-                    if (line) {
-
-                        current_percent =
-                            detect_progress(
-                                line,
-                                current_percent
-                            );
-
-                        g_free(last_message);
-
-                        last_message =
-                            g_strdup(line);
-
-                        backend_report_output(
-                            line
-                        );
-
-                        backend_report_progress(
-                            line,
-                            package_name,
-                            current_percent
-                        );
-
-                        g_free(line);
-                    }
-
-                    g_string_set_size(
-                        stdout_buffer,
-                        0
-                    );
-                }
-
-                close(stdout_fd);
-
-                stdout_fd = -1;
-                stdout_open = FALSE;
-
-            } else if (
-                errno != EAGAIN &&
-                errno != EWOULDBLOCK) {
-
-                close(stdout_fd);
-
-                stdout_fd = -1;
-                stdout_open = FALSE;
-            }
-        }
-
-        if (stderr_open &&
-            stderr_index >= 0 &&
-            (
-                poll_fds[stderr_index].revents &
-                (POLLIN |
-                 POLLHUP |
-                 POLLERR)
-            )) {
-
-            ssize_t bytes =
-                read(
-                    stderr_fd,
-                    buffer,
-                    sizeof(buffer) - 1
-                );
-
-            if (bytes > 0) {
-
-                buffer[bytes] = '\0';
-
-                g_string_append_len(
-                    stderr_buffer,
-                    buffer,
-                    bytes
-                );
-
-                process_output_buffer(
-                    stderr_buffer,
-                    stage,
-                    package_name,
-                    &current_percent,
-                    &last_message
-                );
-
-            } else if (bytes == 0) {
-
-                if (stderr_buffer->len > 0) {
-
-                    char *line =
-                        clean_output_line(
-                            stderr_buffer->str,
-                            stderr_buffer->len
-                        );
-
-                    if (line) {
-
-                        current_percent =
-                            detect_progress(
-                                line,
-                                current_percent
-                            );
-
-                        g_free(last_message);
-
-                        last_message =
-                            g_strdup(line);
-
-                        backend_report_output(
-                            line
-                        );
-
-                        backend_report_progress(
-                            line,
-                            package_name,
-                            current_percent
-                        );
-
-                        g_free(line);
-                    }
-
-                    g_string_set_size(
-                        stderr_buffer,
-                        0
-                    );
-                }
-
-                close(stderr_fd);
-
-                stderr_fd = -1;
-                stderr_open = FALSE;
-
-            } else if (
-                errno != EAGAIN &&
-                errno != EWOULDBLOCK) {
-
-                close(stderr_fd);
-
-                stderr_fd = -1;
-                stderr_open = FALSE;
-            }
+        for (int k = 0; k < count; k++) {
+            if (fds[k].revents & (POLLIN | POLLHUP | POLLERR))
+                pump_stream(&streams[idx[k]], &st);
         }
     }
 
-    if (stdout_open &&
-        stdout_fd >= 0) {
+    for (int i = 0; i < 2; i++) {
+        if (streams[i].open && streams[i].fd >= 0)
+            close(streams[i].fd);
 
-        close(stdout_fd);
+        g_string_free(streams[i].buf, TRUE);
     }
 
-    if (stderr_open &&
-        stderr_fd >= 0) {
+    int status = 0;
+    pid_t w;
 
-        close(stderr_fd);
+    do {
+        w = waitpid(pid, &status, 0);
+    } while (w < 0 && errno == EINTR);
+
+    g_spawn_close_pid(pid);
+
+    int result = 0;
+
+    if (w < 0) {
+        fail(package_name, _("Failed to wait for pacman."));
+
+    } else if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+        result = 1;
+
+    } else if (WIFEXITED(status) && WEXITSTATUS(status) == 126) {
+        fail(package_name, _("Authentication was cancelled or not authorized."));
+
+    } else if (WIFEXITED(status) && WEXITSTATUS(status) == 127) {
+        fail(package_name, _("Authentication failed (polkit refused the request)."));
+
+    } else {
+        const char *msg = st.last_error ? st.last_error
+                        : st.last_message ? st.last_message
+                        : _("Pacman operation failed.");
+
+        char *copy = g_strdup(msg);
+
+        fail(package_name, copy);
+        g_free(copy);
     }
 
-    if (waitpid(
-            child_pid,
-            &status,
-            0
-        ) < 0) {
+    g_free(st.last_message);
+    g_free(st.last_error);
 
-        const char *message =
-            "Failed to wait for pacman.";
+    if (!result)
+        return 0;
 
-        fprintf(
-            stderr,
-            "%s\n",
-            message
-        );
-
-        backend_report_output(
-            message
-        );
-
-        backend_report_progress(
-            message,
-            package_name,
-            0
-        );
-
-        g_spawn_close_pid(
-            child_pid
-        );
-
-        g_free(last_message);
-
-        g_string_free(
-            stdout_buffer,
-            TRUE
-        );
-
-        g_string_free(
-            stderr_buffer,
-            TRUE
-        );
-
+    /* pacman changed /var/lib/pacman: drop libalpm's cached view of it. */
+    if (!backend_init()) {
+        fail(package_name,
+             _("Pacman completed successfully, but the package database "
+               "could not be reloaded."));
         return 0;
     }
 
-    g_spawn_close_pid(
-        child_pid
-    );
-
-    gboolean success =
-        g_spawn_check_wait_status(
-            status,
-            &error
-        );
-
-    if (!success) {
-
-        if (last_message &&
-            *last_message) {
-
-            fprintf(
-                stderr,
-                "Pacman error: %s\n",
-                last_message
-            );
-
-            backend_report_output(
-                last_message
-            );
-
-            backend_report_progress(
-                last_message,
-                package_name,
-                0
-            );
-
-        } else {
-
-            const char *message =
-                error
-                    ? error->message
-                    : "Pacman operation failed.";
-
-            fprintf(
-                stderr,
-                "Pacman operation failed: %s\n",
-                message
-            );
-
-            backend_report_output(
-                message
-            );
-
-            backend_report_progress(
-                message,
-                package_name,
-                0
-            );
-        }
-
-        if (error)
-            g_error_free(error);
-
-        g_free(last_message);
-
-        g_string_free(
-            stdout_buffer,
-            TRUE
-        );
-
-        g_string_free(
-            stderr_buffer,
-            TRUE
-        );
-
-        return 0;
-    }
-
-    /*
-     * pacman has successfully modified the package databases.
-     *
-     * The existing ALPM handle may still contain cached
-     * local/sync package information. Recreate it before
-     * returning to the UI so reload_packages() sees the
-     * new package state immediately.
-     */
-    if (!backend_reload_handle()) {
-
-        const char *message =
-            "Pacman completed successfully, but "
-            "the ALPM database state could not be reloaded.";
-
-        fprintf(
-            stderr,
-            "%s\n",
-            message
-        );
-
-        backend_report_output(
-            message
-        );
-
-        backend_report_progress(
-            message,
-            package_name,
-            0
-        );
-
-        g_free(last_message);
-
-        g_string_free(
-            stdout_buffer,
-            TRUE
-        );
-
-        g_string_free(
-            stderr_buffer,
-            TRUE
-        );
-
-        return 0;
-    }
-
-    backend_report_progress(
-        "Operation completed successfully.",
-        package_name,
-        100
-    );
-
-    backend_report_output(
-        "Operation completed successfully."
-    );
-
-    g_free(last_message);
-
-    g_string_free(
-        stdout_buffer,
-        TRUE
-    );
-
-    g_string_free(
-        stderr_buffer,
-        TRUE
-    );
+    report_progress(_("Operation completed successfully."), package_name, 100);
+    report_output("Operation completed successfully.");
 
     return 1;
 }
 
-
-/* =========================================================
- * Install
- * ========================================================= */
-
-int backend_install_package(
-    const char *package_name)
+int backend_install_package(const char *package_name)
 {
-    if (!package_name ||
-        !*package_name) {
+    if (!package_name || !*package_name)
+        return 0;
 
+    char *argv[] = {
+        PKEXEC_BIN, PACMAN_BIN, "-S", "--needed", "--noconfirm",
+        "--color=never", (char *)package_name, NULL
+    };
+
+    return run_pacman(argv, "Installing", package_name);
+}
+
+int backend_remove_package(const char *package_name)
+{
+    if (!package_name || !*package_name)
+        return 0;
+
+    /* Defence in depth: the UI already checked, check again right here. */
+    if (backend_is_protected(package_name)) {
+        fail(package_name, _("This is a protected system package and cannot be removed."));
         return 0;
     }
 
     char *argv[] = {
-        "/usr/bin/pkexec",
-        "/usr/bin/pacman",
-        "-S",
-        "--needed",
-        "--noconfirm",
-        "--color=never",
-        (char *)package_name,
-        NULL
+        PKEXEC_BIN, PACMAN_BIN, "-Rs", "--noconfirm",
+        "--color=never", (char *)package_name, NULL
     };
 
-    return backend_run_pacman(
-        argv,
-        "Installing",
-        package_name
-    );
+    return run_pacman(argv, "Removing", package_name);
 }
-
-
-/* =========================================================
- * Remove
- * ========================================================= */
-
-int backend_remove_package(
-    const char *package_name)
-{
-    if (!package_name ||
-        !*package_name) {
-
-        return 0;
-    }
-
-    char *argv[] = {
-        "/usr/bin/pkexec",
-        "/usr/bin/pacman",
-        "-Rs",
-        "--noconfirm",
-        "--color=never",
-        (char *)package_name,
-        NULL
-    };
-
-    return backend_run_pacman(
-        argv,
-        "Removing",
-        package_name
-    );
-}
-
-
-/* =========================================================
- * Upgrade
- * ========================================================= */
 
 int backend_upgrade_system(void)
 {
     char *argv[] = {
-        "/usr/bin/pkexec",
-        "/usr/bin/pacman",
-        "-Syu",
-        "--noconfirm",
-        "--color=never",
-        NULL
+        PKEXEC_BIN, PACMAN_BIN, "-Syu", "--noconfirm", "--color=never", NULL
     };
 
-    return backend_run_pacman(
-        argv,
-        "Upgrading system",
-        NULL
-    );
+    return run_pacman(argv, "Upgrading system", NULL);
 }
-
-
-/* =========================================================
- * Refresh
- * ========================================================= */
 
 int backend_refresh_databases(void)
 {
     char *argv[] = {
-        "/usr/bin/pkexec",
-        "/usr/bin/pacman",
-        "-Sy",
-        "--noconfirm",
-        "--color=never",
-        NULL
+        PKEXEC_BIN, PACMAN_BIN, "-Sy", "--noconfirm", "--color=never", NULL
     };
 
-    return backend_run_pacman(
-        argv,
-        "Refreshing package databases",
-        NULL
-    );
-}
-
-
-/* =========================================================
- * Check package update
- * ========================================================= */
-
-gboolean backend_package_has_update(
-    const char *package_name)
-{
-    if (!handle ||
-        !package_name) {
-
-        return FALSE;
-    }
-
-    alpm_db_t *local_db =
-        alpm_get_localdb(handle);
-
-    if (!local_db)
-        return FALSE;
-
-    alpm_pkg_t *local_pkg =
-        alpm_db_get_pkg(
-            local_db,
-            package_name
-        );
-
-    if (!local_pkg)
-        return FALSE;
-
-    const char *local_version =
-        alpm_pkg_get_version(
-            local_pkg
-        );
-
-    alpm_list_t *syncdbs =
-        alpm_get_syncdbs(handle);
-
-    for (alpm_list_t *i = syncdbs;
-         i;
-         i = i->next) {
-
-        alpm_db_t *db =
-            i->data;
-
-        alpm_pkg_t *sync_pkg =
-            alpm_db_get_pkg(
-                db,
-                package_name
-            );
-
-        if (!sync_pkg)
-            continue;
-
-        const char *sync_version =
-            alpm_pkg_get_version(
-                sync_pkg
-            );
-
-        if (alpm_pkg_vercmp(
-                sync_version,
-                local_version
-            ) > 0) {
-
-            return TRUE;
-        }
-    }
-
-    return FALSE;
-}
-
-
-/* =========================================================
- * Count available system updates
- * ========================================================= */
-
-int backend_get_update_count(void)
-{
-    if (!handle)
-        return 0;
-
-    alpm_db_t *local_db =
-        alpm_get_localdb(handle);
-
-    if (!local_db)
-        return 0;
-
-    alpm_list_t *local_packages =
-        alpm_db_get_pkgcache(
-            local_db
-        );
-
-    int update_count = 0;
-
-    for (alpm_list_t *i =
-             local_packages;
-         i;
-         i = i->next) {
-
-        alpm_pkg_t *local_pkg =
-            i->data;
-
-        if (!local_pkg)
-            continue;
-
-        const char *package_name =
-            alpm_pkg_get_name(
-                local_pkg
-            );
-
-        if (!package_name)
-            continue;
-
-        const char *local_version =
-            alpm_pkg_get_version(
-                local_pkg
-            );
-
-        if (!local_version)
-            continue;
-
-        alpm_list_t *syncdbs =
-            alpm_get_syncdbs(handle);
-
-        gboolean has_update =
-            FALSE;
-
-        for (alpm_list_t *j =
-                 syncdbs;
-             j;
-             j = j->next) {
-
-            alpm_db_t *db =
-                j->data;
-
-            if (!db)
-                continue;
-
-            alpm_pkg_t *sync_pkg =
-                alpm_db_get_pkg(
-                    db,
-                    package_name
-                );
-
-            if (!sync_pkg)
-                continue;
-
-            const char *sync_version =
-                alpm_pkg_get_version(
-                    sync_pkg
-                );
-
-            if (!sync_version)
-                continue;
-
-            if (alpm_pkg_vercmp(
-                    sync_version,
-                    local_version
-                ) > 0) {
-
-                has_update = TRUE;
-                break;
-            }
-        }
-
-        if (has_update)
-            update_count++;
-    }
-
-    return update_count;
-}
-
-
-/* =========================================================
- * System update state
- * ========================================================= */
-
-gboolean backend_system_has_updates(void)
-{
-    return (
-        backend_get_update_count() > 0
-    );
-}
-
-
-/* =========================================================
- * Get all packages
- * ========================================================= */
-
-GList* backend_get_all_packages(void)
-{
-    GList *list = NULL;
-
-    if (!handle)
-        return NULL;
-
-    alpm_list_t *repos =
-        alpm_get_syncdbs(handle);
-
-    alpm_db_t *local_db =
-        alpm_get_localdb(handle);
-
-    for (alpm_list_t *i = repos;
-         i;
-         i = i->next) {
-
-        alpm_db_t *db =
-            i->data;
-
-        const char *dbname =
-            alpm_db_get_name(db);
-
-        alpm_list_t *pkgs =
-            alpm_db_get_pkgcache(db);
-
-        for (alpm_list_t *j = pkgs;
-             j;
-             j = j->next) {
-
-            alpm_pkg_t *pkg =
-                j->data;
-
-            const char *pkgname =
-                alpm_pkg_get_name(pkg);
-
-            PackageInfo *info =
-                malloc(
-                    sizeof(PackageInfo)
-                );
-
-            if (!info)
-                continue;
-
-            info->name =
-                g_strdup(pkgname);
-
-            info->version =
-                g_strdup(
-                    alpm_pkg_get_version(pkg)
-                );
-
-            info->desc =
-                g_strdup(
-                    alpm_pkg_get_desc(pkg)
-                );
-
-            info->repo =
-                g_strdup(dbname);
-
-            info->installed =
-                (
-                    alpm_db_get_pkg(
-                        local_db,
-                        pkgname
-                    ) != NULL
-                );
-
-            list =
-                g_list_append(
-                    list,
-                    info
-                );
-        }
-    }
-
-    return list;
+    return run_pacman(argv, "Refreshing package databases", NULL);
 }

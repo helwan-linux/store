@@ -1,23 +1,34 @@
-
 📁 store/
 ├── 📄 Makefile
 ├── 📁 data
 │   ├── 📄 about-logo.png
 │   ├── 📄 hel-store.desktop
 │   ├── 📄 hel-store.png
+│   ├── 📄 protected.conf.example
 │   └── 📄 style.css
-├── 📄 diagram.txt
-├── 📄 hel-store
 ├── 📁 include
+│   ├── 📄 async_loader.h
 │   ├── 📄 backend_alpm.h
 │   ├── 📄 core.h
 │   ├── 📄 icon_manager.h
+│   ├── 📄 logic.h
+│   ├── 📄 paths.h
 │   └── 📄 ui.h
-└── 📁 src
-    ├── 📄 async_loader.c
-    ├── 📄 backend_alpm.c
-    ├── 📄 icon_manager.c
-    ├── 📄 main.c
-    ├── 📄 tray.c
-    ├── 📄 ui_about.c
-    └── 📄 ui_window.c
+├── 📁 po
+│   ├── 📄 ar.po
+│   └── 📄 hel-store.pot
+├── 📁 src
+│   ├── 📄 async_loader.c     worker thread -> GTK main thread
+│   ├── 📄 backend_alpm.c     libalpm + pacman/pkexec, thread-safe, previews, log
+│   ├── 📄 icon_manager.c
+│   ├── 📄 logic.c            categories, progress parsing, protection (unit-tested)
+│   ├── 📄 main.c             i18n, single instance
+│   ├── 📄 paths.c            data file lookup (never the cwd)
+│   ├── 📄 tray.c             AppIndicator, async update check
+│   ├── 📄 ui_about.c
+│   └── 📄 ui_window.c
+└── 📁 tests
+    ├── 📁 fake               fake pacman / pkexec
+    ├── 📄 alpm_stub.c
+    ├── 📄 test_backend.c
+    └── 📄 test_logic.c
